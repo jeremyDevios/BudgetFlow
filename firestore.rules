@@ -362,8 +362,9 @@ service cloud.firestore {
 
       // ── Réglages financiers du budget ────────────────────────────────────
       // Réutilise isValidSettingsData tel quel : les champs globaux
-      // (bentoPreset, anonymousMode, currency, isOnboarded) sont acceptés par
-      // le validateur mais jamais écrits par les clients dans ce chemin.
+      // (bentoPreset, anonymousMode, currency) sont acceptés par le validateur
+      // mais jamais écrits par les clients dans ce chemin ; `isOnboarded` est
+      // EXIGÉ par le validateur → les clients l'écrivent à `true`.
       match /settings/{document} {
         allow read: if isAuthenticated() && isOwner(userId);
         allow create: if isAuthenticated() && isOwner(userId)

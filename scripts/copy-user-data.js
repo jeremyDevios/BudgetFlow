@@ -26,7 +26,9 @@
  * Notes :
  *   - Sans --confirm, le script ne fait qu'afficher ce qu'il ferait.
  *   - Les données copiées sont : document utilisateur, settings/general, enveloppes,
- *     transactions, dailyActivity et monthlyIncomes (revenu variable).
+ *     transactions, dailyActivity, monthlyIncomes (revenu variable), ainsi que les
+ *     budgets multi-budget (budgets/{id} avec settings, enveloppes, transactions et
+ *     revenus imbriqués) et l'état state/currentBudget.
  *   - Par défaut, les champs identité du profil cible sont préservés
  *     (email, displayName, photoURL, fcmToken, notificationsEnabled,
  *      lastLogin, lastTokenUpdate).
@@ -217,6 +219,7 @@ async function countUserDocs(userRef) {
     { name: "transactions", ref: userRef.collection("transactions") },
     { name: "dailyActivity", ref: userRef.collection("dailyActivity") },
     { name: "monthlyIncomes", ref: userRef.collection("monthlyIncomes") },
+    { name: "budgets", ref: userRef.collection("budgets") },
   ];
 
   const counts = {};
@@ -258,7 +261,7 @@ async function main() {
     // quand même dans les sous-collections — on synthétise alors le profil
     // depuis Firebase Auth au lieu d'avorter.
     let orphanCount = 0;
-    for (const coll of ["envelopes", "transactions", "dailyActivity", "settings"]) {
+    for (const coll of ["envelopes", "transactions", "dailyActivity", "settings", "budgets"]) {
       const probe = await sourceUserRef.collection(coll).limit(1).get();
       orphanCount += probe.size;
     }
@@ -319,6 +322,34 @@ async function main() {
     console.log(`   📁 ${name} : ${docs.length} document(s)`);
   }
 
+  // Budgets multi-budget (méta + sous-collections imbriquées)
+  sourceData.budgets = [];
+  const sourceBudgetDocs = await fetchAll(sourceUserRef.collection("budgets"));
+  for (const budgetDoc of sourceBudgetDocs) {
+    const budgetId = budgetDoc.id;
+    const settingsSnap = await budgetDoc.ref.collection("settings").doc("general").get();
+    const nested = {
+      id: budgetId,
+      data: budgetDoc.data(),
+      settings: settingsSnap.exists ? settingsSnap.data() : null,
+      envelopes: (await fetchAll(budgetDoc.ref.collection("envelopes"))).map((doc) => ({ id: doc.id, data: doc.data() })),
+      transactions: (await fetchAll(budgetDoc.ref.collection("transactions"))).map((doc) => ({ id: doc.id, data: doc.data() })),
+      monthlyIncomes: (await fetchAll(budgetDoc.ref.collection("monthlyIncomes"))).map((doc) => ({ id: doc.id, data: doc.data() })),
+    };
+    sourceData.budgets.push(nested);
+    console.log(
+      `   📁 budgets/${budgetId} : settings ${nested.settings ? "✓" : "∅"}, ` +
+        `${nested.envelopes.length} enveloppe(s), ${nested.transactions.length} transaction(s), ` +
+        `${nested.monthlyIncomes.length} revenu(s) mensuel(s)`
+    );
+  }
+
+  // État du budget courant (multi-budget)
+  const sourceStateRef = sourceUserRef.collection("state").doc("currentBudget");
+  const sourceStateSnap = await sourceStateRef.get();
+  sourceData.currentBudget = sourceStateSnap.exists ? sourceStateSnap.data() : null;
+  console.log(`   📄 state/currentBudget : ${sourceData.currentBudget ? "✓" : "∅"}`);
+
   // ─── Lecture de la cible (pour le profil et les stats) ────────────────────
 
   console.log("\n📊 État actuel de la cible…\n");
@@ -334,6 +365,7 @@ async function main() {
     console.log(`   📁 transactions : ${targetCounts.transactions} document(s)`);
     console.log(`   📁 dailyActivity : ${targetCounts.dailyActivity} document(s)`);
     console.log(`   📁 monthlyIncomes : ${targetCounts.monthlyIncomes} document(s)`);
+    console.log(`   📁 budgets : ${targetCounts.budgets} document(s)`);
   } else {
     console.log(`   📄 users/${targetUserId} : n'existe pas encore`);
   }
@@ -377,7 +409,18 @@ async function main() {
     sourceData.envelopes.length +
     sourceData.transactions.length +
     sourceData.dailyActivity.length +
-    sourceData.monthlyIncomes.length;
+    sourceData.monthlyIncomes.length +
+    sourceData.budgets.length +
+    sourceData.budgets.reduce(
+      (sum, budget) =>
+        sum +
+        (budget.settings ? 1 : 0) +
+        budget.envelopes.length +
+        budget.transactions.length +
+        budget.monthlyIncomes.length,
+      0
+    ) +
+    (sourceData.currentBudget ? 1 : 0);
 
   console.log(`\n📦 Résumé de l'opération :`);
   console.log(`   Documents à copier depuis la source : ${totalSourceDocs}`);
@@ -387,6 +430,15 @@ async function main() {
   console.log(`   - transactions         : ${sourceData.transactions.length}`);
   console.log(`   - dailyActivity        : ${sourceData.dailyActivity.length}`);
   console.log(`   - monthlyIncomes       : ${sourceData.monthlyIncomes.length}`);
+  console.log(`   - budgets (méta)       : ${sourceData.budgets.length}`);
+  for (const budget of sourceData.budgets) {
+    console.log(
+      `     budgets/${budget.id}     : settings ${budget.settings ? 1 : 0}, ` +
+        `${budget.envelopes.length} enveloppe(s), ${budget.transactions.length} transaction(s), ` +
+        `${budget.monthlyIncomes.length} revenu(s)`
+    );
+  }
+  console.log(`   - state/currentBudget  : ${sourceData.currentBudget ? 1 : 0}`);
 
   if (targetExists) {
     console.log(`\n   🗑️  Suppression préalable des données cible :`);
@@ -399,6 +451,8 @@ async function main() {
   console.log(`   - transactions         : suppression + réécriture`);
   console.log(`   - dailyActivity        : suppression + réécriture`);
   console.log(`   - monthlyIncomes       : suppression + réécriture`);
+  console.log(`   - budgets              : suppression récursive + réécriture (sous-collections incluses)`);
+  console.log(`   - state/currentBudget  : suppression + réécriture`);
   console.log(`   (le nettoyage couvre aussi les documents orphelins d'un ancien compte)`);
 
   console.log("");
@@ -429,6 +483,33 @@ async function main() {
     await deleteInBatches([targetSettingsSnap], "Settings");
   } else {
     console.log("   🧹 Settings : rien à supprimer");
+  }
+
+  // Supprimer les budgets (méta + sous-collections imbriquées)
+  const targetBudgetDocs = await fetchAll(targetUserRef.collection("budgets"));
+  if (targetBudgetDocs.length === 0) {
+    console.log("   🧹 Budgets : rien à supprimer");
+  } else if (isDryRun) {
+    console.log(
+      `   🧹 [dry-run] Budgets : ${targetBudgetDocs.length} budget(s) et leurs sous-collections seraient supprimés`
+    );
+  } else {
+    for (const budgetDoc of targetBudgetDocs) {
+      // Suppression récursive (settings, enveloppes, transactions, revenus).
+      await db.recursiveDelete(budgetDoc.ref);
+    }
+    console.log(
+      `   🧹 Budgets : ${targetBudgetDocs.length} budget(s) supprimés (sous-collections incluses)`
+    );
+  }
+
+  // Supprimer l'état du budget courant
+  const targetStateRef = targetUserRef.collection("state").doc("currentBudget");
+  const targetStateSnap = await targetStateRef.get();
+  if (targetStateSnap.exists) {
+    await deleteInBatches([targetStateSnap], "État du budget courant");
+  } else {
+    console.log("   🧹 État du budget courant : rien à supprimer");
   }
 
   console.log("");
@@ -473,6 +554,47 @@ async function main() {
     await writeInBatches(operations, label);
   }
 
+  // 4. Budgets (multi-budget) — méta + sous-collections imbriquées, avec
+  //    `updatedAt` rafraîchi pour gagner le merge LWW des clients.
+  for (const budget of sourceData.budgets) {
+    const budgetRef = targetUserRef.collection("budgets").doc(budget.id);
+    await writeInBatches(
+      [{ ref: budgetRef, data: { ...budget.data, updatedAt: new Date().toISOString() } }],
+      `Budget ${budget.id} (méta)`
+    );
+    if (budget.settings) {
+      await writeInBatches(
+        [{
+          ref: budgetRef.collection("settings").doc("general"),
+          data: { ...budget.settings, updatedAt: new Date().toISOString() },
+        }],
+        `Budget ${budget.id} — settings`
+      );
+    }
+    for (const { name, label } of [
+      { name: "envelopes", label: `Budget ${budget.id} — enveloppes` },
+      { name: "transactions", label: `Budget ${budget.id} — transactions` },
+      { name: "monthlyIncomes", label: `Budget ${budget.id} — revenus mensuels` },
+    ]) {
+      const operations = budget[name].map((doc) => ({
+        ref: budgetRef.collection(name).doc(doc.id),
+        data: { ...doc.data, updatedAt: new Date().toISOString() },
+      }));
+      await writeInBatches(operations, label);
+    }
+  }
+
+  // 5. État du budget courant
+  if (sourceData.currentBudget) {
+    await writeInBatches(
+      [{
+        ref: targetUserRef.collection("state").doc("currentBudget"),
+        data: { ...sourceData.currentBudget, updatedAt: new Date().toISOString() },
+      }],
+      "État du budget courant"
+    );
+  }
+
   // ─── Vérification post-copie ──────────────────────────────────────────────
 
   if (!isDryRun) {
@@ -500,6 +622,11 @@ async function main() {
         label: "Revenus mensuels",
         expected: sourceData.monthlyIncomes.length,
         actual: verifyCounts.monthlyIncomes,
+      },
+      {
+        label: "Budgets",
+        expected: sourceData.budgets.length,
+        actual: verifyCounts.budgets,
       },
     ];
 
