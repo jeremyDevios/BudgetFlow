@@ -253,6 +253,9 @@ service cloud.firestore {
                          && (!existsAfter(
                               /databases/$(database)/documents/counters/$(userId)
                             )
+                            || !('envelopeCount' in getAfter(
+                              /databases/$(database)/documents/counters/$(userId)
+                            ).data)
                             || getAfter(
                               /databases/$(database)/documents/counters/$(userId)
                             ).data.envelopeCount <= 50);
