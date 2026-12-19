@@ -580,14 +580,6 @@ export default function DashboardPage() {
       incomeBySource[src] = (incomeBySource[src] || 0) + tx.amount;
     });
 
-  // Temporary envelopes that are active for the selected month contribute their own
-  // budget on top of the base monthly pool (income - fixedCosts - savings).
-  // visibleEnvelopes already contains only month-active envelopes, so filtering by
-  // isTemporary here is sufficient — no extra date check is needed.
-  const temporaryEnvelopesBudget = visibleEnvelopes
-    .filter((env) => env.isTemporary)
-    .reduce((acc, env) => acc + env.budget, 0);
-
   // Resolve the effective income for the currently selected month.
   // When isFixedIncome is false, the resolution order is:
   //   1. Explicit entry for selectedMonth
@@ -624,11 +616,14 @@ export default function DashboardPage() {
       .reduce((sum, tx) => sum + getTransactionImpact(tx), 0);
   }, [transactions, envelopes]);
 
-  // Reste à vivre réel (ce qu'il reste dans les enveloppes + surplus non alloué)
-  // Logic: (Income - Fixed - Savings) + active-temporary-envelope budgets = Total Available for Month
+  // Reste à vivre réel (ce qu'il reste dans les enveloppes + surplus non alloué).
+  // Le disponible du mois est le pool de base (revenu − charges − épargne).
+  // Une enveloppe temporaire ajoute un poste d'allocation dans ce pool existant :
+  // son budget n'augmente PAS le disponible (sinon le solde gonflerait de +150 €
+  // dès qu'on crée une enveloppe non récurrente).
   // Current Balance = Total Available - Total Spent (envelopes + unassigned) + Extra Income
   const monthlyTotalAvailable = settings
-    ? resolvedIncome - resolvedFixedCosts - resolvedSavings + temporaryEnvelopesBudget
+    ? resolvedIncome - resolvedFixedCosts - resolvedSavings
     : 0;
   const currentMonthBalance = monthlyTotalAvailable - totalSpentEnvelopes - unassignedSpent + totalIncomeForMonth;
   

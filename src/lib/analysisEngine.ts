@@ -208,7 +208,6 @@ export interface AnalysisInput {
   monthlySavings: number;
   monthlyIncome: number;
   fixedCosts?: number;
-  temporaryBudget?: number;
   period: AnalysisPeriod;
   /** Mois de référence quand `period === "month"`. */
   monthDate?: Date;
@@ -224,7 +223,6 @@ export function computeAnalysis(input: AnalysisInput): AnalysisResult {
     monthlySavings,
     monthlyIncome,
     fixedCosts = 0,
-    temporaryBudget = 0,
     period,
     monthDate,
     today = new Date(),
@@ -332,7 +330,6 @@ export function computeAnalysis(input: AnalysisInput): AnalysisResult {
     monthlyIncome,
     fixedCosts,
     monthlySavings,
-    temporaryBudget,
     currentPeriodSpend: totalDepenses,
     previousPeriodSpend,
     dayCount,
@@ -371,7 +368,6 @@ export interface BilanScoreInput {
   monthlyIncome: number;
   fixedCosts: number;
   monthlySavings: number;
-  temporaryBudget: number;
   currentPeriodSpend: number;
   previousPeriodSpend: number;
   dayCount: number;
@@ -390,7 +386,6 @@ export function computeBilanScore(input: BilanScoreInput): BilanScoreDetails {
     monthlyIncome,
     fixedCosts,
     monthlySavings,
-    temporaryBudget,
     currentPeriodSpend,
     previousPeriodSpend,
     dayCount,
@@ -402,7 +397,7 @@ export function computeBilanScore(input: BilanScoreInput): BilanScoreDetails {
   } = input;
 
   // ── Planned budget (aligned with Dashboard / Evolution) ──
-  const plannedBudget = monthlyIncome - fixedCosts - monthlySavings + temporaryBudget;
+  const plannedBudget = monthlyIncome - fixedCosts - monthlySavings;
 
   // 1. Dépenses vs Revenus (30 points) — progressive based on deficit vs planned budget.
   const balance = plannedBudget - totalDepenses + totalRevenus;

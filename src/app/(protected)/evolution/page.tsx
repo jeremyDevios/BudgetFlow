@@ -6,7 +6,6 @@ import { useBudget } from "@/context/BudgetContext";
 import { db } from "@/lib/firebase";
 import {
   budgetSettingsDocRef,
-  envelopesCollectionRef,
   transactionsCollectionRef,
 } from "@/lib/budgetService";
 
@@ -18,7 +17,6 @@ import { ChevronLeft, TrendingUp, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { logger } from "@/lib/logger";
 import { useCurrencyFormatting } from "@/hooks/useCurrencyFormatting";
-import { isEnvelopeActiveForMonth } from "@/types/envelope";
 import { motion, AnimatePresence } from "framer-motion";
 import { resolveMonthlyIncome } from "@/lib/settingsService";
 import { resolveVersionAmountOnDay } from "@/lib/budgetVersion";
@@ -110,23 +108,6 @@ export default function EvolutionPage() {
           }
         }
 
-        // 2. Fetch envelopes (needed for temporary-envelope budgets per month)
-        const envelopes: Array<{ isTemporary?: boolean; budget: number; activeMonths?: string[] }> = [];
-        try {
-          const envRef = envelopesCollectionRef(user.uid, currentBudgetId);
-          const envSnap = await getDocs(envRef);
-          envSnap.forEach((doc) => {
-            const data = doc.data();
-            envelopes.push({
-              isTemporary: data.isTemporary ?? false,
-              budget: Number(data.budget || 0),
-              activeMonths: data.activeMonths ?? [],
-            });
-          });
-        } catch (e) {
-          logger.warn("Envelopes read failed, temporary budgets will be absent");
-        }
-
         // 3. Déterminer la fenêtre : les 6 derniers mois budgétaires
         //    (ou calendaires quand l'option est désactivée).
         const today = new Date();
@@ -211,13 +192,11 @@ export default function EvolutionPage() {
               periodEndDay,
             );
 
-            // Logic: Remaining = (Income - FixedCosts - Savings + TemporaryBudget) - Spent + Extra Income
-            // Correspond au "Reste disponible" du Dashboard (monthlyTotalAvailable - totalSpent + totalIncome)
-            const temporaryBudget = envelopes
-              .filter((env) => isEnvelopeActiveForMonth(env, monthKey))
-              .filter((env) => env.isTemporary)
-              .reduce((sum, env) => sum + env.budget, 0);
-            const remaining = (resolvedIncome - effectiveFixedCosts - effectiveSavings + temporaryBudget) - totalSpent + totalIncome;
+            // Logic: Remaining = (Income - FixedCosts - Savings) - Spent + Extra Income
+            // Correspond au "Reste disponible" du Dashboard (monthlyTotalAvailable - totalSpent + totalIncome).
+            // Les enveloppes temporaires n'augmentent pas le disponible : elles ne
+            // font qu'allouer une part du pool existant.
+            const remaining = (resolvedIncome - effectiveFixedCosts - effectiveSavings) - totalSpent + totalIncome;
 
             // Ancre de libellé : premier jour de la période (compatible avec
             // l'affichage date-fns existant).

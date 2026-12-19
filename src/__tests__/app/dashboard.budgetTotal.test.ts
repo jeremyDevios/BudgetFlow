@@ -1,28 +1,19 @@
 /**
- * Regression tests for the dashboard available-total bug fix.
+ * Regression tests for the dashboard available-total calculation.
  *
- * Bug: active temporary-envelope budgets were not being added to
- * `monthlyTotalAvailable`, causing the dashboard to under-report the
- * available total, the remaining balance, and the progress denominator for
- * any month in which a temporary envelope is active.
+ * Rule: the month's available pool is (income − fixed costs − savings).
+ * Temporary envelopes are just allocation buckets inside that existing pool —
+ * their budget must NOT be added to `monthlyTotalAvailable`.  Adding a
+ * temporary envelope of 150 € must leave the "disponible" unchanged: the pool
+ * is simply spread over one more envelope.
  *
- * Fix (in dashboard/page.tsx):
- *
- *   const temporaryEnvelopesBudget = visibleEnvelopes
- *     .filter((env) => env.isTemporary)
- *     .reduce((acc, env) => acc + env.budget, 0);
- *
- *   const monthlyTotalAvailable =
- *     settings.monthlyIncome - settings.fixedCosts - settings.monthlySavings
- *     + temporaryEnvelopesBudget;
- *
- * This file exercises those three calculation steps against three representative
- * month scenarios, using the same helper implementations copied verbatim from
- * the component so that any drift between production and test will fail CI.
+ * This file exercises the calculation steps against representative month
+ * scenarios, using the same helper implementations copied verbatim from the
+ * component so that any drift between production and test will fail CI.
  *
  * Helper provenance:
  *  - filterEnvelopesForMonth  → mirrors the `useMemo` in dashboard/page.tsx
- *  - computeMonthlyTotals     → mirrors the inline calculations at lines 444-463
+ *  - computeMonthlyTotals     → mirrors the inline calculations in dashboard/page.tsx
  */
 
 import { isEnvelopeActiveForMonth } from '@/types/envelope';
@@ -66,13 +57,12 @@ function filterEnvelopesForMonth(
 interface MonthlyTotals {
   totalBudgetEnvelopes: number;
   totalSpentEnvelopes: number;
-  temporaryEnvelopesBudget: number;
   monthlyTotalAvailable: number;
   currentMonthBalance: number;
   globalProgress: number;
 }
 
-/** Step 2: replicate the inline calculations from dashboard/page.tsx lines 444-463. */
+/** Step 2: replicate the inline calculations from dashboard/page.tsx. */
 function computeMonthlyTotals(
   visibleEnvelopes: EnvelopeStub[],
   settings: Settings,
@@ -86,16 +76,9 @@ function computeMonthlyTotals(
     0,
   );
 
-  // Only envelopes already visible (i.e. active for the month) are summed.
-  const temporaryEnvelopesBudget = visibleEnvelopes
-    .filter((env) => env.isTemporary)
-    .reduce((acc, env) => acc + env.budget, 0);
-
+  // The available pool is the base pool only — temporary envelopes never add to it.
   const monthlyTotalAvailable =
-    settings.monthlyIncome -
-    settings.fixedCosts -
-    settings.monthlySavings +
-    temporaryEnvelopesBudget;
+    settings.monthlyIncome - settings.fixedCosts - settings.monthlySavings;
 
   const currentMonthBalance = monthlyTotalAvailable - totalSpentEnvelopes;
 
@@ -107,7 +90,6 @@ function computeMonthlyTotals(
   return {
     totalBudgetEnvelopes,
     totalSpentEnvelopes,
-    temporaryEnvelopesBudget,
     monthlyTotalAvailable,
     currentMonthBalance,
     globalProgress,
@@ -185,10 +167,6 @@ describe('Scenario A: month with no active temporary envelopes (2025-07)', () =>
     );
   });
 
-  it('temporaryEnvelopesBudget is zero', () => {
-    expect(totals.temporaryEnvelopesBudget).toBe(0);
-  });
-
   it('monthlyTotalAvailable equals the base pool (income − fixed − savings)', () => {
     expect(totals.monthlyTotalAvailable).toBe(BASE_POOL); // 2000
   });
@@ -225,39 +203,22 @@ describe('Scenario B: month with an active temporary envelope (2025-03)', () => 
     expect(visible.map((e) => e.id)).not.toContain('temp-christmas');
   });
 
-  it('temporaryEnvelopesBudget equals the vacation envelope budget', () => {
-    expect(totals.temporaryEnvelopesBudget).toBe(TEMP_VACATION_MARCH.budget); // 600
+  it('monthlyTotalAvailable stays equal to the base pool despite the active temporary', () => {
+    // The temporary envelope allocates part of the pool — it does NOT create money.
+    expect(totals.monthlyTotalAvailable).toBe(BASE_POOL); // 2000, not 2600
   });
 
-  it('monthlyTotalAvailable is the base pool PLUS the active temporary budget (the bug fix)', () => {
-    // Before the fix this would have returned BASE_POOL (2000), ignoring the +600.
-    expect(totals.monthlyTotalAvailable).toBe(BASE_POOL + TEMP_VACATION_MARCH.budget); // 2600
-  });
-
-  it('monthlyTotalAvailable is strictly greater than the base pool', () => {
-    expect(totals.monthlyTotalAvailable).toBeGreaterThan(BASE_POOL);
-  });
-
-  it('currentMonthBalance subtracts total spent from the corrected available total', () => {
+  it('currentMonthBalance subtracts total spent from the base pool', () => {
     const expectedSpent =
       PERM_GROCERIES.spent + PERM_TRANSPORT.spent + TEMP_VACATION_MARCH.spent; // 420
-    const expectedBalance = BASE_POOL + TEMP_VACATION_MARCH.budget - expectedSpent; // 2180
-    expect(totals.currentMonthBalance).toBe(expectedBalance);
+    expect(totals.currentMonthBalance).toBe(BASE_POOL - expectedSpent); // 1580
   });
 
-  it('globalProgress denominator uses the corrected total (not the base pool)', () => {
-    const correctedTotal = BASE_POOL + TEMP_VACATION_MARCH.budget; // 2600
+  it('globalProgress denominator is the base pool (temporary budget excluded)', () => {
     const expectedSpent =
       PERM_GROCERIES.spent + PERM_TRANSPORT.spent + TEMP_VACATION_MARCH.spent; // 420
-    const expectedProgress = (expectedSpent / correctedTotal) * 100;
+    const expectedProgress = (expectedSpent / BASE_POOL) * 100;
     expect(totals.globalProgress).toBeCloseTo(expectedProgress, 5);
-  });
-
-  it('globalProgress with corrected total is lower than it would be with the base pool only', () => {
-    // Demonstrates the concrete impact of the bug: progress appeared higher before the fix.
-    const buggyProgress =
-      (totals.totalSpentEnvelopes / BASE_POOL) * 100;
-    expect(totals.globalProgress).toBeLessThan(buggyProgress);
   });
 });
 
@@ -277,26 +238,13 @@ describe('Scenario C: temporary envelope exists but inactive for selected month 
     expect(ids).not.toContain('temp-vacation');
   });
 
-  it('only the active temporary contributes to temporaryEnvelopesBudget', () => {
-    expect(totals.temporaryEnvelopesBudget).toBe(TEMP_CHRISTMAS.budget); // 300
+  it('monthlyTotalAvailable stays equal to the base pool', () => {
+    expect(totals.monthlyTotalAvailable).toBe(BASE_POOL); // 2000, not 2300
   });
 
-  it('monthlyTotalAvailable includes only the December-active temporary budget', () => {
-    expect(totals.monthlyTotalAvailable).toBe(BASE_POOL + TEMP_CHRISTMAS.budget); // 2300
-  });
-
-  it('the inactive vacation envelope budget does NOT inflate monthlyTotalAvailable', () => {
-    // If the inactive envelope had leaked through, the total would be 2000 + 600 + 300 = 2900.
-    expect(totals.monthlyTotalAvailable).not.toBe(
-      BASE_POOL + TEMP_VACATION_MARCH.budget + TEMP_CHRISTMAS.budget,
-    );
-  });
-
-  it('currentMonthBalance reflects the December-only pool', () => {
+  it('currentMonthBalance reflects the base pool minus December spent', () => {
     const expectedSpent = PERM_GROCERIES.spent + PERM_TRANSPORT.spent + TEMP_CHRISTMAS.spent;
-    expect(totals.currentMonthBalance).toBe(
-      BASE_POOL + TEMP_CHRISTMAS.budget - expectedSpent,
-    );
+    expect(totals.currentMonthBalance).toBe(BASE_POOL - expectedSpent); // 1830
   });
 });
 

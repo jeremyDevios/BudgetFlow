@@ -5,6 +5,11 @@ import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/rateLimiter";
 
+// Force dynamic — cette route utilise le Firebase Admin SDK qui nécessite des
+// variables d'environnement d'exécution (indisponibles au build). Sans cela,
+// la route peut être absente du bundle statique → 404 côté iOS.
+export const dynamic = "force-dynamic";
+
 /** Slots fixes — même liste fermée que firestore.rules (isValidBudgetId). */
 const VALID_SLOT_IDS = [
   "budget-1",
