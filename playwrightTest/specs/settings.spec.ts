@@ -66,7 +66,7 @@ test.describe("Paramètres", () => {
     await settings.privacySection.first().scrollIntoViewIfNeeded();
 
     // Vérifier que le toggle ou switch est présent
-    const toggle = page.locator('[role="switch"]').first();
+    const toggle = page.getByRole("switch", { name: "Mode anonyme" });
     if ((await toggle.count()) > 0) {
       await expect(toggle).toBeVisible();
     }
@@ -191,15 +191,16 @@ test.describe("Paramètres", () => {
       await settings.privacySection.first().scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
 
-      const toggle = page.locator('[role="switch"]').first();
-      if ((await toggle.count()) > 0) {
-        const initialChecked = await toggle.getAttribute("aria-checked");
-        await toggle.click();
-        await page.waitForTimeout(500);
-        const newChecked = await toggle.getAttribute("aria-checked");
-        // L'état doit avoir changé (ou être resté le même si le clic n'a pas pris)
-        expect(newChecked).toBeTruthy();
-      }
+      // Cibler par le nom : le premier switch de la page est celui du mois budgétaire.
+      const toggle = settings.anonymousToggle;
+      const initial = await toggle.getAttribute("aria-checked");
+
+      await toggle.click();
+      await expect(toggle).not.toHaveAttribute("aria-checked", initial!);
+
+      // Restaurer l'état initial : le compte de test est partagé entre les tests.
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-checked", initial!);
     });
   });
 });

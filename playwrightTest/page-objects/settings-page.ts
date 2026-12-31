@@ -32,7 +32,7 @@ export class SettingsPage extends BasePage {
   readonly savingsDetailButton = this.page.getByRole("button", { name: "Détails de l'épargne souhaitée" });
 
   // Confidentialité
-  readonly anonymousToggle = this.page.locator('[role="switch"]').first();
+  readonly anonymousToggle = this.page.getByRole("switch", { name: "Mode anonyme" });
 
   // Mois budgétaire personnalisé
   readonly customMonthSection = this.page.getByText(/Mois budgétaire/i);
