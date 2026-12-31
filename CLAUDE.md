@@ -78,6 +78,22 @@ A display-only privacy feature that masks currency amounts in the web UI. Toggle
 - **Validation alignment**: Keep constraints aligned across `src/lib/validation.ts`, API routes, and `firestore.rules` — a change in one must be reflected in the others, and all three must accept the old format.
 - **Unit tests are mandatory**: Every data-structure change must include regression tests proving that payloads matching the old client format still pass validation. Test specifically: old field sets with `hasOnly`, old value ranges, and old required-vs-optional constraints.
 
+## Hook de non-régression base de données
+
+Un hook `Stop` (`.claude/settings.json` → `scripts/db-regression-check.js`) s'exécute à la fin de chaque réponse de Claude. Il se déclenche si des fichiers liés aux données diffèrent de `HEAD`, côté web ou iOS : structure des documents, `firestore.rules`, index, services, API, synchronisation, SwiftData ou tout accès Firebase. Lancement manuel : `npm run test:regression`.
+
+| Vérification | Déclenchée par |
+|---|---|
+| Jest (`npm test`) | changement web |
+| Règles Firestore, avec en plus les tests de `HEAD` rejoués contre les règles actuelles | changement web (nécessite Java) |
+| `BudgetFlowTests` sur simulateur iPhone | changement iOS |
+
+Règles à suivre pour toute modification de ce périmètre :
+
+- Ajouter ou adapter un test unitaire qui rejoue les **données au format de la version précédente** (web : payloads legacy ; iOS : parsing des anciens documents et mise à niveau du store). Le hook ne fait que lancer les tests existants : un cas non testé n'est pas vérifié.
+- Ne jamais modifier ou supprimer un test legacy pour le faire passer sans l'accord explicite de l'utilisateur.
+- Terminer en rapportant le verdict du hook tel quel. Écrire « aucune régression » uniquement si toutes les vérifications ont réellement tourné ; sinon écrire « vérification incomplète » et dire ce qui manque.
+
 ## Key conventions
 
 - **`@/` alias** maps to `src/` (configured in tsconfig.json paths).

@@ -88,6 +88,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import ThemeToggle from "@/components/ThemeToggle";
 import BudgetDetailEditor from "@/components/settings/BudgetDetailEditor";
 import { Envelope } from "@/types/envelope";
@@ -372,7 +373,7 @@ export default function SettingsPage() {
       logger.info(`settings.handleToggleCustomMonth: customMonthEnabled → ${next}`);
     } catch (error) {
       setSettings((current) => ({ ...current, customMonthEnabled: previous }));
-      logger.sanitizedError("Erreur sauvegarde mois budgétaire", error);
+      void reportSyncIssue("Erreur sauvegarde mois budgétaire", error, { budgetId: currentBudgetId });
     } finally {
       setCustomMonthSaving(false);
     }
@@ -387,7 +388,7 @@ export default function SettingsPage() {
       await saveSettingsForBudget(user.uid, currentBudgetId, { customMonthStartDay: day });
     } catch (error) {
       setSettings((current) => ({ ...current, customMonthStartDay: previous }));
-      logger.sanitizedError("Erreur sauvegarde jour de paie", error);
+      void reportSyncIssue("Erreur sauvegarde jour de paie", error, { budgetId: currentBudgetId });
     } finally {
       setCustomMonthSaving(false);
     }
@@ -413,7 +414,7 @@ export default function SettingsPage() {
         ...current,
         customMonthStartOverrides: settings.customMonthStartOverrides ?? {},
       }));
-      logger.sanitizedError("Erreur sauvegarde surcharge de mois", error);
+      void reportSyncIssue("Erreur sauvegarde surcharge de mois", error, { budgetId: currentBudgetId });
     } finally {
       setCustomMonthSaving(false);
     }
@@ -499,7 +500,7 @@ export default function SettingsPage() {
       list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
       setEnvelopes(list);
     } catch (error) {
-      logger.sanitizedError("Erreur chargement", error);
+      void reportSyncIssue("Erreur chargement", error, { budgetId: currentBudgetId });
     } finally {
       setLoading(false);
     }
@@ -549,7 +550,7 @@ export default function SettingsPage() {
         logger.info(`settings.applyDatedBudgetEdit: ${category} à partir d'aujourd'hui`);
       }
     } catch (error) {
-      logger.sanitizedError(`Erreur mise à jour ${category}`, error);
+      void reportSyncIssue(`Erreur mise à jour ${category}`, error, { budgetId: currentBudgetId });
     }
   };
 
@@ -591,7 +592,7 @@ export default function SettingsPage() {
     } catch (error) {
       setSettings((current) => ({ ...current, anonymousMode: previousValue }));
       setAnonymousMode(previousValue);
-      logger.sanitizedError("Erreur mise à jour mode anonyme", error);
+      void reportSyncIssue("Erreur mise à jour mode anonyme", error, { budgetId: currentBudgetId });
     } finally {
       setAnonymousModeSaving(false);
     }
@@ -618,7 +619,7 @@ export default function SettingsPage() {
       logger.info(`settings.handleToggleFixedIncome: isFixedIncome → ${nextValue}`);
     } catch (error) {
       setSettings((s) => ({ ...s, isFixedIncome: !nextValue }));
-      logger.sanitizedError("Erreur mise à jour type de revenu", error);
+      void reportSyncIssue("Erreur mise à jour type de revenu", error, { budgetId: currentBudgetId });
     }
   };
 
@@ -848,7 +849,7 @@ export default function SettingsPage() {
       }
       setIsModalOpen(false);
     } catch (error) {
-      logger.sanitizedError("Erreur sauvegarde enveloppe", error);
+      void reportSyncIssue("Erreur sauvegarde enveloppe", error, { budgetId: currentBudgetId });
     }
   };
 
@@ -865,7 +866,7 @@ export default function SettingsPage() {
       const txs = await fetchLinkedTransactions(user.uid, id, currentBudgetId);
       setLinkedTransactions(txs);
     } catch (error) {
-      logger.sanitizedError("Erreur chargement transactions", error);
+      void reportSyncIssue("Erreur chargement transactions", error, { budgetId: currentBudgetId });
       setLinkedTransactions([]);
     } finally {
       setIsLoadingLinkedTx(false);
@@ -951,6 +952,7 @@ export default function SettingsPage() {
       // et redirigera automatiquement vers /login.
       router.push("/");
     } catch (error) {
+      void reportSyncIssue("Suppression du compte", error, { background: true });
       setDeleteAccountError(
         error instanceof Error ? error.message : "Erreur lors de la suppression."
       );
@@ -981,7 +983,7 @@ export default function SettingsPage() {
           batch.update(envelopeDocRef(user.uid, currentBudgetId, env.id), { order: env.order });
         }
       });
-      batch.commit().catch((err) => logger.sanitizedError("Erreur ordre enveloppes", err));
+      batch.commit().catch((err) => reportSyncIssue("Erreur ordre enveloppes", err, { budgetId: currentBudgetId }));
 
       return [...reordered, ...temporary];
     });

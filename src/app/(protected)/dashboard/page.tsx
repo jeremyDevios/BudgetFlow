@@ -73,7 +73,7 @@ import {
 import { isEnvelopeActiveForMonth } from "@/types/envelope";
 import { type Transaction } from "@/types/transaction";
 import TransactionModal from "@/components/dashboard/TransactionModal";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { maskAmount } from "@/lib/maskAmount";
 import { motion, AnimatePresence } from "framer-motion";
 import SearchDropdown from "@/components/dashboard/SearchDropdown";
@@ -700,7 +700,7 @@ export default function DashboardPage() {
           let notifTriggered = false;
           const notifKey = `notif_popup_seen_${user.uid}`;
           // ... rest of notification logic ...
-      } catch(e) { logger.warn("Notif check failed"); }     
+      } catch(e) { void reportSyncIssue("Vérification des notifications", e, { background: true }); }     
       
       const notifKey = `notif_popup_seen_${user.uid}`;
 
@@ -721,7 +721,7 @@ export default function DashboardPage() {
                sessionStorage.setItem(notifKey, 'true');
             }
           } catch(e) {
-             logger.warn("User doc read failed");
+             void reportSyncIssue("Lecture du profil", e, { background: true });
              // Fallback: montrer la popup quand même si on ne sait pas
              if (!sessionStorage.getItem(notifKey)) {
                 setShowNotifPopup(true);
@@ -751,11 +751,11 @@ export default function DashboardPage() {
                   const incomes = await getMonthlyIncomes(user.uid, currentBudgetId);
                   setMonthlyIncomes(incomes);
                 } catch (e) {
-                  logger.warn("Monthly incomes read failed");
+                  void reportSyncIssue("Lecture des revenus mensuels", e, { budgetId: currentBudgetId });
                 }
               }
           }
-      } catch(e) { logger.warn("Settings read failed"); }
+      } catch(e) { void reportSyncIssue("Lecture des réglages", e, { budgetId: currentBudgetId }); }
 
       // 2. Enveloppes
       let envList: Envelope[] = [];
@@ -774,7 +774,7 @@ export default function DashboardPage() {
           });
           // Tri par ordre
           envList.sort((a: any, b: any) => (a.order || 0) - (b.order || 0));
-      } catch(e) { logger.warn("Envelopes read failed"); }
+      } catch(e) { void reportSyncIssue("Lecture des enveloppes", e, { budgetId: currentBudgetId }); }
 
       // 3. Transactions du mois sélectionné (période budgétaire ou calendaire)
       const currentDayKey = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}-${String(currentDate.getDate()).padStart(2, "0")}`;
@@ -824,13 +824,13 @@ export default function DashboardPage() {
                 });
             }
           });
-      } catch(e) { logger.warn("Transactions read failed"); }
+      } catch(e) { void reportSyncIssue("Lecture des transactions", e, { budgetId: currentBudgetId }); }
       
       setTransactions(txList);
       setEnvelopes(envList);
       
     } catch (error) {
-      logger.error("Error loading data");
+      void reportSyncIssue("Chargement du tableau de bord", error, { budgetId: currentBudgetId });
     } finally {
       setLoading(false);
     }
@@ -874,7 +874,7 @@ export default function DashboardPage() {
         reordered.forEach((env) => {
           batch.update(envelopeDocRef(user.uid, currentBudgetId, env.id), { order: env.order });
         });
-        batch.commit().catch(() => logger.warn("Envelope order save failed"));
+        batch.commit().catch((error) => reportSyncIssue("Ordre des enveloppes", error, { budgetId: currentBudgetId }));
       }
 
       return [...reordered, ...hidden];
@@ -898,8 +898,8 @@ export default function DashboardPage() {
 
     try {
       await updateDoc(envelopeDocRef(user.uid, currentBudgetId, envelopeId), { tileSize: nextSize, updatedAt: new Date().toISOString() });
-    } catch {
-      logger.warn("Envelope tile size save failed");
+    } catch (error) {
+      void reportSyncIssue("Taille d'enveloppe", error, { budgetId: currentBudgetId });
     } finally {
       setTimeout(() => {
         setResizingEnvelopeId((current) => (current === envelopeId ? null : current));
@@ -955,7 +955,7 @@ export default function DashboardPage() {
     } catch (error) {
       // Rollback on failure
       setMonthlyIncomes(previous);
-      logger.sanitizedError("Erreur sauvegarde revenu mensuel", error);
+      void reportSyncIssue("Sauvegarde du revenu mensuel", error, { budgetId: currentBudgetId });
     } finally {
       setIsSavingIncome(false);
     }

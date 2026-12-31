@@ -176,42 +176,33 @@ export function sanitizeBudgetDocument(
 
 /**
  * Charge tous les budgets (≤ 5 docs) triés par ordre de slot.
- * Les docs malformés ou d'ids inconnus sont ignorés — jamais de crash de
- * lecture ; un échec de lecture retourne [].
+ * Les docs malformés ou d'ids inconnus sont ignorés. Un échec de lecture est
+ * propagé : le confondre avec « aucun budget » faisait disparaître les budgets
+ * secondaires et rediriger les saisies vers le principal.
  */
 export async function loadBudgets(userId: string): Promise<Budget[]> {
-  try {
-    const snapshot = await getDocs(budgetsCollectionRef(userId));
-    const budgets: Budget[] = [];
-    for (const slotId of BUDGET_SLOT_IDS) {
-      const docSnap = snapshot.docs.find((candidate) => candidate.id === slotId);
-      if (!docSnap) continue;
-      const sanitized = sanitizeBudgetDocument(docSnap.data(), slotId);
-      if (sanitized) budgets.push(sanitized);
-    }
-    return budgets;
-  } catch (error) {
-    logger.sanitizedError("Failed to load budgets", error);
-    return [];
+  const snapshot = await getDocs(budgetsCollectionRef(userId));
+  const budgets: Budget[] = [];
+  for (const slotId of BUDGET_SLOT_IDS) {
+    const docSnap = snapshot.docs.find((candidate) => candidate.id === slotId);
+    if (!docSnap) continue;
+    const sanitized = sanitizeBudgetDocument(docSnap.data(), slotId);
+    if (sanitized) budgets.push(sanitized);
   }
+  return budgets;
 }
 
 /**
  * Lit le budget courant : doc state absent, invalide ou pointant vers un
- * budget soft-deleté → 'default'. Ne lève jamais.
+ * budget soft-deleté → 'default'. Un échec de lecture est propagé.
  */
 export async function loadCurrentBudgetId(
   userId: string,
   budgets: Budget[]
 ): Promise<BudgetId> {
-  try {
-    const snapshot = await getDoc(currentBudgetStateRef(userId));
-    if (!snapshot.exists()) return DEFAULT_BUDGET_ID;
-    return resolveCurrentBudgetId(snapshot.data().budgetId, budgets);
-  } catch (error) {
-    logger.sanitizedError("Failed to load current budget state", error);
-    return DEFAULT_BUDGET_ID;
-  }
+  const snapshot = await getDoc(currentBudgetStateRef(userId));
+  if (!snapshot.exists()) return DEFAULT_BUDGET_ID;
+  return resolveCurrentBudgetId(snapshot.data().budgetId, budgets);
 }
 
 // ── Écriture ──────────────────────────────────────────────────────────────────

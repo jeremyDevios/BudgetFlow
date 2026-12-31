@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "@/context/AuthContext";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { loadSettings } from "@/lib/settingsService";
 import { CurrencyCode, DEFAULT_CURRENCY } from "@/types/currency";
 
@@ -46,7 +46,7 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
           setCurrencyState(settings.currency ?? DEFAULT_CURRENCY);
         }
       } catch (error) {
-        logger.sanitizedError("Currency settings read failed", error);
+        void reportSyncIssue("Lecture de la devise", error);
         if (!cancelled) {
           setCurrencyState(DEFAULT_CURRENCY);
         }

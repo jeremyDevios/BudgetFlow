@@ -151,6 +151,52 @@ async function main() {
         .doc("users/alice/transactions/tx-legacy")
         .set(LEGACY_TRANSACTION)
     );
+    const settingsDoc = () => ctx.firestore().doc("users/alice/settings/general");
+    await expectAllow("mode détaillé avec des lignes accepté", () =>
+      settingsDoc().set({
+        ...LEGACY_SETTINGS,
+        fixedCostsDetailedEnabled: true,
+        fixedCostsItems: [{ id: "a", name: "Loyer", amount: 900 }],
+        savingsDetailedEnabled: false,
+        savingsItems: [],
+      })
+    );
+    await expectDeny("mode détaillé sans lignes refusé (charges)", () =>
+      settingsDoc().set({ ...LEGACY_SETTINGS, fixedCostsDetailedEnabled: true })
+    );
+    await expectDeny("mode détaillé sans lignes refusé (épargne)", () =>
+      settingsDoc().set({
+        ...LEGACY_SETTINGS,
+        savingsDetailedEnabled: true,
+        savingsItems: [],
+      })
+    );
+    // Formats envoyés par l'app iOS (SyncService / BudgetSyncService).
+    await expectAllow("revenu iOS sans source accepté", () => {
+      const { source, ...income } = validIncome();
+      return ctx.firestore().doc("users/alice/transactions/tx-ios").set(income);
+    });
+    await expectDeny("revenu avec source null refusé", () =>
+      ctx
+        .firestore()
+        .doc("users/alice/transactions/tx-null")
+        .set({ ...validIncome(), source: null })
+    );
+    await expectAllow("mise à jour iOS sans createdAt (merge)", () =>
+      ctx
+        .firestore()
+        .doc("users/alice/transactions/tx-legacy")
+        .set({ amount: 20 }, { merge: true })
+    );
+    await expectAllow("revenu mensuel : amount seul", () =>
+      ctx.firestore().doc("users/alice/monthlyIncomes/2026-12").set({ amount: 3200 })
+    );
+    await expectDeny("revenu mensuel avec updatedAt refusé", () =>
+      ctx
+        .firestore()
+        .doc("users/alice/monthlyIncomes/2026-12")
+        .set({ amount: 3200, updatedAt: "2026-12-01T00:00:00Z" })
+    );
   }
 
   console.log("2. Budgets — slots & validation");
@@ -257,6 +303,15 @@ async function main() {
   console.log("5. Quota — 50 enveloppes PAR budget");
   {
     const ctx = context("alice");
+    // Comme les clients : l'enveloppe et l'incrément du compteur partent dans
+    // le même batch, et la règle lit le compteur APRÈS écriture (getAfter).
+    const createWithCounter = (path, payload, counters) => {
+      const db = ctx.firestore();
+      const batch = db.batch();
+      batch.set(db.doc(path), payload);
+      batch.set(db.doc("counters/alice"), counters, { merge: true });
+      return batch.commit();
+    };
     await expectAllow("compteur 50/50 écrit (doc ≤ 40 clés)", () =>
       ctx
         .firestore()
@@ -264,10 +319,11 @@ async function main() {
         .set({ envelopeCount: 50, envelopeCounts: { "budget-2": 50 } })
     );
     await expectDeny("51e enveloppe du budget-2 refusée", () =>
-      ctx
-        .firestore()
-        .doc("users/alice/budgets/budget-2/envelopes/env-q2")
-        .set(validEnvelope())
+      createWithCounter(
+        "users/alice/budgets/budget-2/envelopes/env-q2",
+        validEnvelope(),
+        { envelopeCounts: { "budget-2": 51 } }
+      )
     );
     await expectAllow("création budget-3", () =>
       ctx.firestore().doc("users/alice/budgets/budget-3").set(validBudget())
@@ -279,10 +335,9 @@ async function main() {
         .set(validEnvelope())
     );
     await expectDeny("quota legacy inchangé : 51e enveloppe refusée", () =>
-      ctx
-        .firestore()
-        .doc("users/alice/envelopes/env-51")
-        .set(LEGACY_ENVELOPE)
+      createWithCounter("users/alice/envelopes/env-51", LEGACY_ENVELOPE, {
+        envelopeCount: 51,
+      })
     );
   }
 

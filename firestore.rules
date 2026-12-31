@@ -107,8 +107,9 @@ service cloud.firestore {
         && (!('customMonthEnabled' in data) || data.customMonthEnabled is bool)
         && (!('customMonthStartDay' in data) || (data.customMonthStartDay is int && data.customMonthStartDay >= 1 && data.customMonthStartDay <= 28))
         && (!('customMonthStartOverrides' in data) || isValidCustomMonthOverrides(data.customMonthStartOverrides))
-        && (data.fixedCostsDetailedEnabled != true || (('fixedCostsItems' in data) && data.fixedCostsItems.size() > 0))
-        && (data.savingsDetailedEnabled != true || (('savingsItems' in data) && data.savingsItems.size() > 0));
+        // Lire un champ absent est une erreur (donc un refus) : tester sa présence.
+        && (!('fixedCostsDetailedEnabled' in data) || data.fixedCostsDetailedEnabled != true || (('fixedCostsItems' in data) && data.fixedCostsItems.size() > 0))
+        && (!('savingsDetailedEnabled' in data) || data.savingsDetailedEnabled != true || (('savingsItems' in data) && data.savingsItems.size() > 0));
     }
 
     // Envelope: /users/{userId}/envelopes/{envelopeId}

@@ -400,9 +400,9 @@ describe("loadBudgets", () => {
     expect(budgets.map((budget) => budget.id)).toEqual(["budget-1", "budget-3"]);
   });
 
-  it("retourne [] si la lecture échoue", async () => {
+  it("propage l'échec de lecture au lieu de faire croire à zéro budget", async () => {
     getDocsMock.mockRejectedValue(new Error("boom"));
-    await expect(loadBudgets("user-1")).resolves.toEqual([]);
+    await expect(loadBudgets("user-1")).rejects.toThrow("boom");
   });
 });
 
@@ -444,11 +444,9 @@ describe("loadCurrentBudgetId", () => {
     );
   });
 
-  it("lecture en échec → repli défaut", async () => {
+  it("propage l'échec de lecture du budget courant", async () => {
     getDocMock.mockRejectedValue(new Error("boom"));
-    await expect(loadCurrentBudgetId("user-1", LIVE_BUDGETS)).resolves.toBe(
-      "default"
-    );
+    await expect(loadCurrentBudgetId("user-1", LIVE_BUDGETS)).rejects.toThrow("boom");
   });
 });
 

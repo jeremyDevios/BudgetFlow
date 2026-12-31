@@ -7,11 +7,13 @@ import { CurrencyProvider } from "@/context/CurrencyContext";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
+import SyncStatusBanner from "@/components/SyncStatusBanner";
 
 import { db, enableOfflinePersistence } from "@/lib/firebase";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { usePathname } from "next/navigation";
 import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 
 export default function ProtectedLayout({
   children,
@@ -41,14 +43,16 @@ export default function ProtectedLayout({
                router.push("/dashboard");
             }
           } else {
-            // Si PAS onboardé -> redir vers onboarding (sauf si déjà dessus)
-            if (pathname !== "/onboarding") {
+            // Si PAS onboardé -> redir vers onboarding (sauf si déjà dessus).
+            // Un document absent du cache hors ligne ne prouve rien : refaire
+            // l'onboarding écraserait un compte existant.
+            const isConfirmed = settingsSnap.exists() || !settingsSnap.metadata.fromCache;
+            if (pathname !== "/onboarding" && isConfirmed) {
               router.push("/onboarding");
             }
           }
         } catch (error) {
-          // Ignorer les erreurs de permission ici pour éviter de spammer la console si le profile n'est pas encore prêt
-          // console.warn("Onboarding check skipped:", error);
+          void reportSyncIssue("Vérification du compte", error);
         }
 
         try {
@@ -73,9 +77,9 @@ export default function ProtectedLayout({
               .then(() => {
                 sessionStorage.setItem(activityKey, "true");
               })
-              .catch(() => {
-                logger.warn("Daily activity write failed");
-              });
+              .catch((error) =>
+                reportSyncIssue("Activité quotidienne", error, { background: true })
+              );
           }
         } catch (error) {
           logger.warn("Daily activity tracking skipped");
@@ -107,7 +111,10 @@ export default function ProtectedLayout({
   return (
     <CurrencyProvider>
       <AnonymousModeProvider>
-        <BudgetProvider>{children}</BudgetProvider>
+        <BudgetProvider>
+          <SyncStatusBanner />
+          {children}
+        </BudgetProvider>
       </AnonymousModeProvider>
     </CurrencyProvider>
   );

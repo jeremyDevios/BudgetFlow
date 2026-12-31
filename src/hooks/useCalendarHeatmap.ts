@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { collection, documentId, onSnapshot, query, where } from "firebase/firestore";
 
 import { db } from "@/lib/firebase";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import {
   budgetMonthKeyForDate,
   budgetPeriod,
@@ -71,7 +71,7 @@ export function useCalendarHeatmap(
         setLoading(false);
       },
       (error) => {
-        logger.warn("Failed to load calendar heatmap activity");
+        void reportSyncIssue("Lecture de l'activité quotidienne", error, { background: true });
         setLoginDates(new Set());
         setLoading(false);
       }

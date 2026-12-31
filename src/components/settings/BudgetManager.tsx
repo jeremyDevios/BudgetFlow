@@ -6,7 +6,7 @@ import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useBudget } from "@/context/BudgetContext";
 import { deleteBudgetPermanently, saveBudget } from "@/lib/budgetService";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import {
   validateBudgetNameWithMessage,
   validateBudgetIconWithMessage,
@@ -122,7 +122,7 @@ export default function BudgetManager() {
       resetForm();
       await refreshBudgets();
     } catch (saveError) {
-      logger.sanitizedError("BudgetManager: échec de l'enregistrement", saveError);
+      void reportSyncIssue("Enregistrement d'un budget", saveError);
       setError("L'enregistrement a échoué. Réessayez.");
     } finally {
       setSaving(false);
@@ -139,7 +139,7 @@ export default function BudgetManager() {
       setConfirmDeleteId(null);
       await refreshBudgets();
     } catch (deleteError) {
-      logger.sanitizedError("BudgetManager: échec de la suppression", deleteError);
+      void reportSyncIssue("Suppression d'un budget", deleteError);
       setError(
         deleteError instanceof Error
           ? deleteError.message

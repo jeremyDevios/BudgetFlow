@@ -14,7 +14,7 @@ import {
 import { doc, getDoc, collection, getDocs } from "firebase/firestore";
 import { ChevronLeft, Workflow, Loader2 } from "lucide-react";
 import { Sankey, Tooltip, ResponsiveContainer, Layer } from 'recharts';
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { resolveMonthlyIncome } from "@/lib/settingsService";
 import { resolveVersionAmount } from "@/lib/budgetVersion";
 import type { BudgetVersionEntry } from "@/types/settings";
@@ -104,7 +104,7 @@ export default function CashFlowPage() {
               const incomes = await getMonthlyIncomes(user.uid, currentBudgetId);
               setMonthlyIncomes(incomes);
             } catch (e) {
-              logger.warn("Monthly incomes read failed, using fallback income");
+              void reportSyncIssue("Trésorerie : lecture des revenus", e, { budgetId: currentBudgetId });
             }
           }
         }
@@ -118,7 +118,7 @@ export default function CashFlowPage() {
         setEnvelopes(envList);
 
       } catch (error) {
-        logger.error("Error fetching cashflow data", error);
+        void reportSyncIssue("Trésorerie : chargement", error, { budgetId: currentBudgetId });
       } finally {
         setLoading(false);
       }

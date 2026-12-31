@@ -12,11 +12,7 @@ jest.mock("@/lib/firebase", () => ({
   db: {},
 }));
 
-jest.mock("@/lib/logger", () => ({
-  logger: {
-    warn: jest.fn(),
-  },
-}));
+jest.mock("@/lib/syncHealth", () => ({ reportSyncIssue: jest.fn() }));
 
 jest.mock("firebase/firestore", () => ({
   collection: (...args: any[]) => collectionMock(...args),
@@ -112,8 +108,8 @@ describe("useCalendarHeatmap", () => {
   });
 
   it("handles Firestore errors gracefully and resets to empty state", async () => {
-    const loggerWarn = jest.requireMock("@/lib/logger").logger.warn as jest.Mock;
-    loggerWarn.mockClear();
+    const report = jest.requireMock("@/lib/syncHealth").reportSyncIssue as jest.Mock;
+    report.mockClear();
 
     onSnapshotMock.mockImplementation(
       (_: unknown, _onNext: unknown, onError: (err: Error) => void) => {
@@ -128,7 +124,11 @@ describe("useCalendarHeatmap", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.loginDates.size).toBe(0);
-    expect(loggerWarn).toHaveBeenCalledWith("Failed to load calendar heatmap activity");
+    expect(report).toHaveBeenCalledWith(
+      "Lecture de l'activité quotidienne",
+      expect.any(Error),
+      { background: true },
+    );
   });
 });
 

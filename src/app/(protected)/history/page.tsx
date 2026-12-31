@@ -15,7 +15,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import TransactionModal from "@/components/dashboard/TransactionModal";
 import RecurrenceBadge from "@/components/dashboard/RecurrenceBadge";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, X } from "lucide-react";
 import { useCurrencyFormatting } from "@/hooks/useCurrencyFormatting";
@@ -62,7 +62,7 @@ export default function HistoryPage() {
           setCustomMonthConfig(getCustomMonthConfig(settingsSnap.data() as Record<string, unknown>));
         }
       } catch (e) {
-        logger.warn("History: settings read failed");
+        void reportSyncIssue("Historique : lecture des réglages", e, { budgetId: currentBudgetId });
       }
 
       // 1. Charger les enveloppes pour avoir les icônes/couleurs en cache
@@ -92,7 +92,7 @@ export default function HistoryPage() {
       setTransactions(txList);
 
     } catch (error) {
-      logger.error("Error fetching transactions", error);
+      void reportSyncIssue("Historique : lecture des transactions", error, { budgetId: currentBudgetId });
     } finally {
       setLoading(false);
     }

@@ -23,6 +23,7 @@ const MAX_BUCKETS = 50_000; // Limite de sécurité pour éviter l'épuisement m
 // Quotas pour utilisateurs anonymes (par 24h)
 const ANON_QUOTAS: Record<string, number> = {
   "feedback:post": 3,
+  "feedback:diagnostic": 10,
   "feedback:comment": 5,
   "feedback:vote": 10,
 };
@@ -30,6 +31,7 @@ const ANON_QUOTAS: Record<string, number> = {
 // Quotas pour utilisateurs authentifiés (par 24h)
 const AUTH_QUOTAS: Record<string, number> = {
   "feedback:post": 10,
+  "feedback:diagnostic": 30,
   "feedback:comment": 20,
   "feedback:vote": 50,
 };
@@ -40,6 +42,7 @@ const AUTH_QUOTAS: Record<string, number> = {
 // pour préserver la granularité (plusieurs appareils derrière un même NAT).
 const ANON_IP_QUOTAS: Record<string, number> = {
   "feedback:post": 15,
+  "feedback:diagnostic": 40,
   "feedback:comment": 25,
   "feedback:vote": 50,
 };

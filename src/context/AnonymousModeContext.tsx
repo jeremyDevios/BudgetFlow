@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "@/context/AuthContext";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { loadSettings } from "@/lib/settingsService";
 
 interface AnonymousModeContextValue {
@@ -45,7 +45,7 @@ export function AnonymousModeProvider({ children }: { children: React.ReactNode 
           setAnonymousModeState(settings.anonymousMode === true);
         }
       } catch (error) {
-        logger.sanitizedError("Anonymous mode settings read failed", error);
+        void reportSyncIssue("Lecture du mode anonyme", error);
         if (!cancelled) {
           setAnonymousModeState(false);
         }

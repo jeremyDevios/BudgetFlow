@@ -10,7 +10,7 @@ import {
   type AnalysisResult,
   type AnalysisTransaction,
 } from "@/lib/analysisEngine";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import {
   budgetSettingsDocRef,
   envelopesCollectionRef,
@@ -112,7 +112,7 @@ export function useAnalysis({ userId, period, monthDate, budgetId = DEFAULT_BUDG
               );
               monthlyIncome = resolveMonthlyIncome(referenceKey, incomes, monthlyIncome);
             } catch (e) {
-              logger.warn("Monthly incomes read failed (useAnalysis)");
+              void reportSyncIssue("Analyse : lecture des revenus", e, { budgetId });
             }
           } else {
             // Revenu fixe + charges + épargne : valeurs du mois de référence,
@@ -132,7 +132,7 @@ export function useAnalysis({ userId, period, monthDate, budgetId = DEFAULT_BUDG
           }
         }
       } catch (e) {
-        logger.warn("Settings read failed (useAnalysis)");
+        void reportSyncIssue("Analyse : lecture des réglages", e, { budgetId });
       }
 
       // ── 2. Enveloppes ──
@@ -150,7 +150,7 @@ export function useAnalysis({ userId, period, monthDate, budgetId = DEFAULT_BUDG
           });
         });
       } catch (e) {
-        logger.warn("Envelopes read failed (useAnalysis)");
+        void reportSyncIssue("Analyse : lecture des enveloppes", e, { budgetId });
       }
 
       // ── 3. Transactions bornées : période courante + période précédente ──
@@ -180,7 +180,7 @@ export function useAnalysis({ userId, period, monthDate, budgetId = DEFAULT_BUDG
           });
         });
       } catch (e) {
-        logger.warn("Transactions read failed (useAnalysis)");
+        void reportSyncIssue("Analyse : lecture des transactions", e, { budgetId });
       }
 
       // ── 4. Calcul ──
@@ -211,7 +211,7 @@ export function useAnalysis({ userId, period, monthDate, budgetId = DEFAULT_BUDG
         ),
       );
     } catch (e) {
-      logger.warn("useAnalysis failed");
+      void reportSyncIssue("Analyse : calcul", e, { budgetId });
       setResult(null);
       setChartData([]);
       setMonthlyIncome(0);

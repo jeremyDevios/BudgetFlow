@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/db-regression-check.js\"",
+            "timeout": 1800,
+            "statusMessage": "Vérification de non-régression base de données…"
+          }
+        ]
+      }
+    ]
+  }
+}

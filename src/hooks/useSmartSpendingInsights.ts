@@ -4,7 +4,7 @@ import { getDocs, query, where, limit } from "firebase/firestore";
 import type { EnvelopeForecast } from "@/lib/forecasting";
 import { transactionsCollectionRef } from "@/lib/budgetService";
 import { DEFAULT_BUDGET_ID, type BudgetId } from "@/types/budget";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import {
   buildSmartSpendingNotifications,
   type SmartSpendingNotification,
@@ -178,10 +178,7 @@ export function useSmartSpendingInsights(
           return;
         }
 
-        logger.sanitizedError(
-          "Erreur lors du calcul des notifications intelligentes",
-          error
-        );
+        void reportSyncIssue("Calcul des conseils", error);
         setGlobalNotifications([]);
         setEnvelopeNotifications({});
       } finally {

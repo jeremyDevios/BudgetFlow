@@ -4,7 +4,7 @@ import { getToken, onMessage } from "firebase/messaging";
 import { doc, setDoc } from "firebase/firestore";
 import { db, auth } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 
 export function useNotifications() {
   const { user } = useAuth();
@@ -60,7 +60,7 @@ export function useNotifications() {
         // Token registered successfully (logging skipped to prevent exposure)
       }
     } catch (error) {
-      logger.error("Error requesting push permission", error);
+      void reportSyncIssue("Activation des notifications", error, { background: true });
     } finally {
       setLoading(false);
     }
@@ -88,7 +88,7 @@ export function useNotifications() {
           // Pour simplifier l'usage dans le composant, on va exposer une méthode explicite disable et enable
       }
     } catch (e) {
-        logger.error("Error toggling notifications", e);
+        void reportSyncIssue("Réglage des notifications", e, { background: true });
     }
   }
   
@@ -102,7 +102,7 @@ export function useNotifications() {
           }, { merge: true });
           // On ne change pas 'permission' car c'est celle du navigateur
       } catch (error) {
-          logger.error("Error disabling notifications", error);
+          void reportSyncIssue("Désactivation des notifications", error, { background: true });
       } finally {
           setLoading(false);
       }

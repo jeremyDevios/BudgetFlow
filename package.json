@@ -20,6 +20,7 @@
     "notifications:trigger": "node scripts/trigger-notifications.js",
     "test": "jest",
     "test:coverage": "jest --coverage",
+    "test:regression": "node scripts/db-regression-check.js --force",
     "test:rules": "npx firebase emulators:exec --only firestore \"node scripts/test-firestore-rules.js\"",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",

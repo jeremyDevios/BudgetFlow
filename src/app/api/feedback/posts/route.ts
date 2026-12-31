@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 
 const QUACKBACK_BASE_URL =
   process.env.QUACKBACK_BASE_URL || "https://feedback.vizualy.app/api/v1";
+/** Titres des signalements automatiques (iOS et web), réservés à l'admin. */
+const DIAGNOSTIC_TITLE_PREFIX = "Sync — ";
 const QUACKBACK_API_KEY = process.env.QUACKBACK_API_KEY || "";
 
 /**
@@ -47,6 +49,14 @@ export async function GET(request: Request) {
     }
 
     const data = await res.json();
+    if (Array.isArray(data?.data)) {
+      // Les signalements techniques contiennent des identifiants : ne pas les
+      // montrer aux autres utilisateurs.
+      data.data = data.data.filter(
+        (post: { title?: unknown }) =>
+          typeof post?.title !== "string" || !post.title.startsWith(DIAGNOSTIC_TITLE_PREFIX)
+      );
+    }
     return NextResponse.json(data);
   } catch (error) {
     logger.error("[feedback] GET /posts unexpected error", error);
@@ -94,8 +104,20 @@ export async function POST(request: Request) {
       }
     }
 
+    const body = await request.json();
+    const { title, content, boardId, kind } = body;
+
     // ── Rate limiting ─────────────────────────────────────────────
-    const rateLimit = checkRateLimit(request, "feedback:post", isAuthenticated);
+    // Quota séparé : les signalements techniques automatiques ne doivent pas
+    // empêcher l'utilisateur d'envoyer son propre avis.
+    const isDiagnostic =
+      kind === "diagnostic" ||
+      (typeof title === "string" && title.startsWith(DIAGNOSTIC_TITLE_PREFIX));
+    const rateLimit = checkRateLimit(
+      request,
+      isDiagnostic ? "feedback:diagnostic" : "feedback:post",
+      isAuthenticated
+    );
     if (!rateLimit.allowed) {
       return NextResponse.json(
         { error: rateLimit.message },
@@ -108,9 +130,6 @@ export async function POST(request: Request) {
         }
       );
     }
-
-    const body = await request.json();
-    const { title, content, boardId } = body;
 
     if (!title?.trim() || !content?.trim() || !boardId?.trim()) {
       return NextResponse.json(

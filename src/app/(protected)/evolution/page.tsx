@@ -15,7 +15,7 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { ChevronLeft, TrendingUp, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { useCurrencyFormatting } from "@/hooks/useCurrencyFormatting";
 import { motion, AnimatePresence } from "framer-motion";
 import { resolveMonthlyIncome } from "@/lib/settingsService";
@@ -104,7 +104,7 @@ export default function EvolutionPage() {
           try {
             monthlyIncomes = await getMonthlyIncomes(user.uid, currentBudgetId);
           } catch (e) {
-            logger.warn("Monthly incomes read failed, using fallback income");
+            void reportSyncIssue("Évolution : lecture des revenus", e, { budgetId: currentBudgetId });
           }
         }
 
@@ -225,7 +225,7 @@ export default function EvolutionPage() {
         setData(filteredData);
 
       } catch (error) {
-        logger.error("Error fetching evolution data", error);
+        void reportSyncIssue("Évolution : chargement", error, { budgetId: currentBudgetId });
       } finally {
         setLoading(false);
       }

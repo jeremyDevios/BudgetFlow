@@ -9,6 +9,7 @@ import {
   GlobalForecast,
 } from "@/lib/forecasting";
 import { transactionsCollectionRef } from "@/lib/budgetService";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { DEFAULT_BUDGET_ID, type BudgetId } from "@/types/budget";
 import {
   addBudgetPeriods,
@@ -152,10 +153,11 @@ export function useSpendingForecast(
 
         setGlobalForecast(result.globalForecast);
         setEnvelopeForecasts(result.envelopeForecasts);
-      } catch {
+      } catch (error) {
         if (isCancelled) {
           return;
         }
+        void reportSyncIssue("Calcul des prévisions", error);
         setGlobalForecast(null);
         setEnvelopeForecasts({});
       } finally {

@@ -29,7 +29,7 @@ import { useEffect, useState, use } from "react";
 import TransactionModal from "@/components/dashboard/TransactionModal";
 import RecurrenceBadge from "@/components/dashboard/RecurrenceBadge";
 import RotatingSmartInsight from "@/components/dashboard/RotatingSmartInsight";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { maskAmount } from "@/lib/maskAmount";
 import { useCurrencyFormatting } from "@/hooks/useCurrencyFormatting";
 import { motion, AnimatePresence } from "framer-motion";
@@ -106,7 +106,7 @@ export default function EnvelopeDetailClient({ params }: { params: Promise<{ id:
           setCustomMonthConfig(fetchedCustomMonthConfig);
         }
       } catch (e) {
-        logger.warn("EnvelopeDetail: settings read failed");
+        void reportSyncIssue("Enveloppe : lecture des réglages", e, { budgetId: currentBudgetId });
       }
 
       // Bornes du mois budgétaire contenant la date de contexte.
@@ -203,7 +203,7 @@ export default function EnvelopeDetailClient({ params }: { params: Promise<{ id:
       setTransactions(txList);
 
     } catch (error) {
-      logger.sanitizedError("Erreur chargement enveloppe", error);
+      void reportSyncIssue("Enveloppe : chargement", error, { budgetId: currentBudgetId });
     } finally {
       setLoading(false);
     }
@@ -294,7 +294,7 @@ export default function EnvelopeDetailClient({ params }: { params: Promise<{ id:
       await deleteDoc(transactionDocRef(user.uid, currentBudgetId, txId));
       setTransactions(transactions.filter(t => t.id !== txId));
     } catch (error) {
-      logger.sanitizedError("Erreur suppression", error);
+      void reportSyncIssue("Suppression de transaction", error, { budgetId: currentBudgetId });
     }
   };
 

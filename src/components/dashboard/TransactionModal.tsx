@@ -18,7 +18,7 @@ import {
   transactionsCollectionRef,
 } from "@/lib/budgetService";
 import { DEFAULT_BUDGET_ID, type BudgetId } from "@/types/budget";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { type Envelope, isEnvelopeActiveForMonth } from "@/types/envelope";
 import { type Transaction, INCOME_SOURCES } from "@/types/transaction";
 import { useCurrencyFormatting } from "@/hooks/useCurrencyFormatting";
@@ -96,9 +96,10 @@ async function updateCounters(userId: string, deltas: Record<string, number>): P
     ));
   } catch {
     // Le document compteur n'existe pas encore — création en mode merge.
-    await setDoc(counterRef, deltas, { merge: true }).catch(() => {
-      // Ignorer silencieusement — quota non critique.
-    });
+    await setDoc(counterRef, deltas, { merge: true }).catch((error) =>
+      // Quota non critique : signalé sans alarmer l'utilisateur.
+      reportSyncIssue("Compteur de transactions", error, { background: true })
+    );
   }
 }
 
@@ -574,9 +575,10 @@ export default function TransactionModal({ isOpen, onClose, envelopes, refreshDa
         } catch {
           // Le document compteur n'existe pas encore, on le crée en mode merge.
           const { setDoc } = await import("firebase/firestore");
-          await setDoc(counterRef, { [initialMonth]: 1 }, { merge: true }).catch(() => {
-            // Ignorer silencieusement — quota non critique.
-          });
+          await setDoc(counterRef, { [initialMonth]: 1 }, { merge: true }).catch((error) =>
+            // Quota non critique : signalé sans alarmer l'utilisateur.
+            reportSyncIssue("Compteur de transactions", error, { background: true })
+          );
         }
 
         // 4. Matérialiser les occurrences futures de la série (mois courant + 3)
@@ -598,7 +600,7 @@ export default function TransactionModal({ isOpen, onClose, envelopes, refreshDa
       setTimeout(() => setSaveSuccess(false), 1500);
       onClose();
     } catch (error) {
-      logger.sanitizedError("Transaction operation failed", error);
+      void reportSyncIssue("Enregistrement de transaction", error, { budgetId: currentBudgetId });
       alert("Erreur lors de l'opération");
     } finally {
       setLoading(false);
@@ -651,13 +653,16 @@ const handleDelete = async () => {
           const counterRef = doc(db, "counters", user.uid);
           await updateDoc(counterRef, {
             [delMonth]: increment(-1),
-          }).catch(() => {/* compteur absent, ignoré */});
+          }).catch((error) => {
+            if (error?.code === "not-found") return; // Compteur jamais créé.
+            void reportSyncIssue("Compteur de transactions", error, { background: true });
+          });
         }
 
         refreshData();
         onClose();
     } catch (error) {
-        logger.sanitizedError("Transaction deletion failed", error);
+        void reportSyncIssue("Suppression de transaction", error, { budgetId: currentBudgetId });
         alert("Erreur lors de la suppression");
     } finally {
         setLoading(false);

@@ -8,7 +8,7 @@ import {
   loadCurrentBudgetId,
   switchBudget as persistSwitchBudget,
 } from "@/lib/budgetService";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { DEFAULT_BUDGET_ID, type Budget, type BudgetId } from "@/types/budget";
 
 interface BudgetContextValue {
@@ -57,9 +57,9 @@ export const BudgetProvider = ({ children }: { children: React.ReactNode }) => {
       const current = await loadCurrentBudgetId(uid, loaded);
       setCurrentBudgetId(current);
     } catch (error) {
-      logger.sanitizedError("BudgetContext: échec du chargement", error);
-      setBudgets([]);
-      setCurrentBudgetId(DEFAULT_BUDGET_ID);
+      // Conserver l'état connu : vider la liste ferait croire à une perte des
+      // budgets. La bannière prévient l'utilisateur et propose de réessayer.
+      void reportSyncIssue("Chargement des budgets", error);
     } finally {
       setLoading(false);
     }
@@ -72,6 +72,9 @@ export const BudgetProvider = ({ children }: { children: React.ReactNode }) => {
       setLoading(false);
       return;
     }
+    // Autre compte : ne pas garder les budgets du précédent si la lecture échoue.
+    setBudgets([]);
+    setCurrentBudgetId(DEFAULT_BUDGET_ID);
     setLoading(true);
     void load(user.uid);
   }, [user, load]);
@@ -83,7 +86,7 @@ export const BudgetProvider = ({ children }: { children: React.ReactNode }) => {
       try {
         await persistSwitchBudget(user.uid, budgetId);
       } catch (error) {
-        logger.sanitizedError("BudgetContext: échec du switch", error);
+        void reportSyncIssue("Changement de budget", error, { budgetId });
       }
     },
     [user],

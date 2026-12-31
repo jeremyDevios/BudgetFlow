@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { db } from "@/lib/firebase";
 import { doc, setDoc, collection, writeBatch, increment } from "firebase/firestore";
 import { useRouter } from "next/navigation";
-import { logger } from "@/lib/logger";
+import { reportSyncIssue } from "@/lib/syncHealth";
 import { DEFAULT_USER_SETTINGS, BudgetSubItem } from "@/types/settings";
 import { DEFAULT_CURRENCY, getCurrencySymbol } from "@/types/currency";
 import { normalizeSettingsPayload, computeDetailedTotal } from "@/lib/settingsService";
@@ -250,7 +250,7 @@ export default function OnboardingPage() {
       router.push("/dashboard");
 
     } catch (error) {
-      logger.sanitizedError("Erreur lors de la sauvegarde", error);
+      void reportSyncIssue("Sauvegarde initiale du compte", error);
       alert("Une erreur est survenue. Veuillez réessayer.");
     } finally {
       setLoading(false);
