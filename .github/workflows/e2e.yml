@@ -16,7 +16,7 @@ jobs:
   e2e:
     name: Playwright E2E (Chromium)
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     env:
       NEXT_PUBLIC_FIREBASE_API_KEY: ${{ vars.NEXT_PUBLIC_FIREBASE_API_KEY || '' }}
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '' }}
@@ -42,32 +42,48 @@ jobs:
       - name: Installer Playwright Chromium
         run: npx playwright install chromium --with-deps
 
-      - name: Décoder le compte de service Firebase
-        if: env.FIREBASE_SERVICE_ACCOUNT
+      # Tests authentifiés : nécessitent les secrets FIREBASE_SERVICE_ACCOUNT
+      # (JSON du compte de service dev, en base64) et E2E_TEST_USER_UID.
+      # Sans eux, seuls les tests publics sont lancés.
+      - name: Préparer l'authentification Firebase
         run: |
-          echo "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}" | base64 -d > scripts/service-account-dev.json
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$TEST_UID" ]; then
+            echo "::warning::Secrets E2E absents : tests authentifiés ignorés."
+            exit 0
+          fi
+          echo "$FIREBASE_SERVICE_ACCOUNT" | base64 -d > scripts/service-account-dev.json
+          node -e '
+            const fs = require("fs");
+            const sa = require("./scripts/service-account-dev.json");
+            const key = sa.private_key.replace(/\n/g, "\\n");
+            console.log("::add-mask::" + key);
+            fs.appendFileSync(process.env.GITHUB_ENV, [
+              "FIREBASE_PROJECT_ID=" + sa.project_id,
+              "FIREBASE_CLIENT_EMAIL=" + sa.client_email,
+              "FIREBASE_PRIVATE_KEY=" + key,
+              "E2E_AUTHENTICATED=true",
+              "",
+            ].join("\n"));
+          '
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TEST_UID: ${{ secrets.E2E_TEST_USER_UID }}
 
       - name: Seed des données de test
-        if: env.E2E_TEST_USER_UID
+        if: env.E2E_AUTHENTICATED == 'true'
         run: |
           node scripts/seed-test-data.js \
-            --user "${{ secrets.E2E_TEST_USER_UID }}" \
+            --user "$E2E_TEST_USER_UID" \
             --env dev \
             --confirm \
             --replace-existing \
-            --today "${{ inputs.anchor_date || '2026-06-01' }}"
+            --today "$ANCHOR_DATE"
+          # Marqueur lu par global-setup.ts : évite un second seed
+          mkdir -p .e2e-cache
+          date > ".e2e-cache/seeded-$E2E_TEST_USER_UID.txt"
         env:
           E2E_TEST_USER_UID: ${{ secrets.E2E_TEST_USER_UID }}
-
-      - name: Configurer le fichier d'authentification
-        if: env.E2E_AUTH_FILE_BASE64
-        run: |
-          mkdir -p playwrightTest/auth
-          echo "${{ secrets.E2E_AUTH_FILE_BASE64 }}" | base64 -d > playwrightTest/auth/playwright.auth.json
-        env:
-          E2E_AUTH_FILE_BASE64: ${{ secrets.E2E_AUTH_FILE_BASE64 }}
+          ANCHOR_DATE: ${{ inputs.anchor_date || '2026-06-01' }}
 
       - name: Lancer les tests non authentifiés
         run: |
@@ -75,16 +91,22 @@ jobs:
             --config=playwrightTest/playwright.config.ts \
             --project=unauthenticated
 
+      # La session (specs/playwright.auth.json) est générée par le projet
+      # "auth-setup", dépendance du projet "authenticated".
       - name: Lancer les tests authentifiés
-        if: env.E2E_AUTH_FILE_BASE64
+        if: env.E2E_AUTHENTICATED == 'true'
         run: |
           npx playwright test \
             --config=playwrightTest/playwright.config.ts \
             --project=authenticated
-        continue-on-error: true
+        env:
+          E2E_TEST_USER_UID: ${{ secrets.E2E_TEST_USER_UID }}
+          NEXT_PUBLIC_E2E_AUTH_BYPASS: "true"
 
+      # Dépôt public : les rapports et traces des tests authentifiés contiennent
+      # des jetons de session, on ne les publie donc pas.
       - name: Uploader les rapports Playwright
-        if: always()
+        if: always() && env.E2E_AUTHENTICATED != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
@@ -92,7 +114,7 @@ jobs:
           retention-days: 7
 
       - name: Uploader les traces Playwright
-        if: failure()
+        if: failure() && env.E2E_AUTHENTICATED != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: playwright-traces
