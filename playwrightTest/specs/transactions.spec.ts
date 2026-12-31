@@ -105,8 +105,7 @@ test.describe("Transactions", () => {
         const txElements = page.locator(
           "[class*='space-y'] > div, [class*='space-y'] > li"
         );
-        const count = await txElements.count();
-        expect(count).toBeGreaterThan(0);
+        await expect(txElements.first()).toBeAttached({ timeout: 15_000 });
       }
     });
 

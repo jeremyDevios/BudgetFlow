@@ -639,6 +639,11 @@ function buildSeedDataset(today) {
       monthlySavings: 500,
       currency: "EUR",
       isOnboarded: true,
+      // Remis à zéro à chaque seed : un test interrompu ne doit pas les laisser activés.
+      anonymousMode: false,
+      customMonthEnabled: false,
+      customMonthStartDay: 1,
+      customMonthStartOverrides: {},
       createdAt: oldestMonthStart,
       updatedAt: nowIso,
     },

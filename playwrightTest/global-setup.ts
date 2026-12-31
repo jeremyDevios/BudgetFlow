@@ -63,7 +63,10 @@ async function globalSetup(config: FullConfig) {
     return;
   }
 
-  const today = process.env.E2E_ANCHOR_DATE || "2026-06-01";
+  // Par défaut aujourd'hui : l'historique et l'évolution ne montrent que les mois récents.
+  const today =
+    process.env.E2E_ANCHOR_DATE ||
+    new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
 
   console.log(`🌱 Seed des données pour: ${testUid}`);
   console.log(`   Date d'ancrage: ${today}`);

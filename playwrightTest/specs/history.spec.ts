@@ -21,8 +21,8 @@ test.describe("Historique", () => {
       const txItems = page.locator(
         "[class*='space-y'] > div, [class*='space-y'] > li"
       );
-      const count = await txItems.count();
-      expect(count).toBeGreaterThan(0);
+      // Attendre la fin du chargement (lent sur les runners CI)
+      await expect(txItems.first()).toBeAttached({ timeout: 15_000 });
 
       // Vérifier que les transactions contiennent des montants
       const firstAmount = page.getByText(/€|\$|£/).first();
@@ -75,11 +75,11 @@ test.describe("Historique", () => {
     if ((await emptyState.count()) === 0) {
       // Vérifier la présence de dates (format JJ/MM/AAAA ou YYYY-MM-DD)
       const datePattern = /\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}/;
-      const dateElement = page.getByText(datePattern).first();
 
-      // Il devrait y avoir des dates visibles
-      const dateCount = await page.getByText(datePattern).count();
-      expect(dateCount).toBeGreaterThan(0);
+      // Il devrait y avoir des dates, une fois le chargement terminé
+      await expect
+        .poll(() => page.getByText(datePattern).count(), { timeout: 15_000 })
+        .toBeGreaterThan(0);
     }
   });
 
