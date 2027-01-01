@@ -16,7 +16,7 @@
  */
 
 import { useId, useRef } from "react";
-import { Plus, Trash2, Info } from "lucide-react";
+import { ChevronRight, Plus, Trash2, Info } from "lucide-react";
 
 import { useCurrencyFormatting } from "@/hooks/useCurrencyFormatting";
 import { BudgetSubItem } from "@/types/settings";
@@ -89,6 +89,13 @@ export interface BudgetDetailEditorProps {
    * - `inline` : panneau de détail uniquement, le contrôle externe étant rendu ailleurs
    */
   variant?: "card" | "inline";
+
+  /**
+   * Fourni (Réglages) : le montant d'un poste s'ouvre dans sa fiche, où l'on
+   * choisit à partir de quand il change. Absent (onboarding) : il se saisit
+   * directement dans la ligne.
+   */
+  onOpenAmount?: (item: BudgetSubItem) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -111,6 +118,9 @@ interface LineRowProps {
   /** Numéro de ligne visible (1-based) pour aria-label. */
   lineNumber: number;
   currencySymbol: string;
+  /** Montant affiché et ouverture de la fiche, à la place de la saisie. */
+  amountLabel?: string;
+  onOpenAmount?: () => void;
 }
 
 function LineRow({
@@ -123,6 +133,8 @@ function LineRow({
   onDelete,
   lineNumber,
   currencySymbol,
+  amountLabel,
+  onOpenAmount,
 }: LineRowProps) {
   return (
     <div
@@ -147,28 +159,40 @@ function LineRow({
       </div>
 
       {/* Montant */}
-      <div className="relative w-32 shrink-0">
-        <label htmlFor={amountInputId} className="sr-only">
-          Montant de la ligne {lineNumber}
-        </label>
-        <input
-          id={amountInputId}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="0.01"
-          value={item.amount === 0 ? "" : item.amount}
-          onChange={(e) => onAmountChange(e.target.value)}
-          placeholder="0"
-          className="no-spinner w-full bg-app-bg border border-app-border rounded-lg py-2 pl-3 pr-7 text-sm focus:ring-2 focus:ring-amber-500 outline-none transition-shadow"
-        />
-        <span
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-app-text-secondary text-xs pointer-events-none"
-          aria-hidden="true"
+      {onOpenAmount ? (
+        <button
+          type="button"
+          onClick={onOpenAmount}
+          aria-label={`Changer le montant de ${item.name || `la ligne ${lineNumber}`}, ${amountLabel}`}
+          className="flex w-32 shrink-0 items-center justify-end gap-2 rounded-lg border border-app-border bg-app-bg px-3 py-2 text-sm tabular-nums transition-colors hover:border-amber-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
         >
-          {currencySymbol}
-        </span>
-      </div>
+          <span className="truncate">{amountLabel}</span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden="true" />
+        </button>
+      ) : (
+        <div className="relative w-32 shrink-0">
+          <label htmlFor={amountInputId} className="sr-only">
+            Montant de la ligne {lineNumber}
+          </label>
+          <input
+            id={amountInputId}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="0.01"
+            value={item.amount === 0 ? "" : item.amount}
+            onChange={(e) => onAmountChange(e.target.value)}
+            placeholder="0"
+            className="no-spinner w-full bg-app-bg border border-app-border rounded-lg py-2 pl-3 pr-7 text-sm focus:ring-2 focus:ring-amber-500 outline-none transition-shadow"
+          />
+          <span
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-app-text-secondary text-xs pointer-events-none"
+            aria-hidden="true"
+          >
+            {currencySymbol}
+          </span>
+        </div>
+      )}
 
       {/* Suppression */}
       <button
@@ -196,10 +220,11 @@ export default function BudgetDetailEditor({
   onEnabledChange,
   onItemsChange,
   variant = "card",
+  onOpenAmount,
 }: BudgetDetailEditorProps) {
   const uid = useId();
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const { formatAmount, symbol } = useCurrencyFormatting();
+  const { formatAmount, formatShortAmount, symbol } = useCurrencyFormatting();
 
   const placeholders = PLACEHOLDERS[category];
   const detailedTotal = computeDetailedTotal(items);
@@ -311,6 +336,8 @@ export default function BudgetDetailEditor({
                       onAmountChange={(v) => handleAmountChange(item.id, v)}
                       onDelete={() => handleDeleteLine(item.id)}
                       currencySymbol={symbol}
+                      amountLabel={formatShortAmount(item.amount)}
+                      onOpenAmount={onOpenAmount ? () => onOpenAmount(item) : undefined}
                     />
                   </li>
                 );

@@ -1,5 +1,5 @@
 import { BasePage } from "./base-page";
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 
 /**
  * Page des paramètres (/settings)
@@ -17,9 +17,9 @@ export class SettingsPage extends BasePage {
   readonly notificationsSection = this.page.getByText(/Notifications/i);
 
   // Budget Global
-  readonly incomeInput = this.page.getByLabel("Revenus (Salaire)");
-  readonly fixedCostsInput = this.page.getByLabel("Frais Fixes");
-  readonly savingsInput = this.page.getByLabel("Épargne Souhaitée");
+  readonly incomeRow = this.page.getByRole("button", { name: /^Salaire/ });
+  readonly fixedCostsRow = this.page.getByRole("button", { name: /^Charges fixes/ });
+  readonly savingsRow = this.page.getByRole("button", { name: /^Épargne/ });
   readonly currencySelect = this.page.getByRole("combobox").first();
   readonly balanceIndicator = this.page.getByText(/Disponible pour les enveloppes/i);
 
@@ -74,12 +74,18 @@ export class SettingsPage extends BasePage {
     await expect(this.envelopesSection.first()).toBeVisible();
   }
 
+  /** Ouvre la fiche d'un montant et l'enregistre à partir du mois en cours. */
+  private async changeAmount(row: Locator, value: string): Promise<void> {
+    await row.click();
+    const dialog = this.page.getByRole("dialog");
+    await dialog.getByLabel("Nouveau montant par mois").fill(value);
+    await dialog.getByRole("button", { name: /^Appliquer dès/ }).click();
+    await expect(this.page.getByText("Changement enregistré")).toBeVisible();
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+  }
+
   async updateIncome(value: string): Promise<void> {
-    if ((await this.incomeInput.count()) > 0) {
-      await this.incomeInput.fill(value);
-      await this.incomeInput.press("Tab");
-      await this.page.waitForTimeout(500);
-    }
+    await this.changeAmount(this.incomeRow, value);
   }
 
   async updateCurrency(code: string): Promise<void> {
@@ -128,19 +134,11 @@ export class SettingsPage extends BasePage {
   }
 
   async updateFixedCosts(value: string): Promise<void> {
-    if ((await this.fixedCostsInput.count()) > 0) {
-      await this.fixedCostsInput.fill(value);
-      await this.fixedCostsInput.press("Tab");
-      await this.page.waitForTimeout(500);
-    }
+    await this.changeAmount(this.fixedCostsRow, value);
   }
 
   async updateSavings(value: string): Promise<void> {
-    if ((await this.savingsInput.count()) > 0) {
-      await this.savingsInput.fill(value);
-      await this.savingsInput.press("Tab");
-      await this.page.waitForTimeout(500);
-    }
+    await this.changeAmount(this.savingsRow, value);
   }
 
   async expectUserEmailVisible(): Promise<void> {

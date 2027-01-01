@@ -35,15 +35,12 @@ test.describe("Paramètres", () => {
     await settings.budgetSection.first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
 
-    // Vérifier que le champ revenu existe
-    if ((await settings.incomeInput.count()) > 0) {
-      const currentValue = await settings.incomeInput.inputValue();
+    // Absent quand le compte de test est en revenu variable.
+    if ((await settings.incomeRow.count()) > 0) {
+      const before = await settings.incomeRow.innerText();
       // Utiliser une valeur différente de l'actuelle pour garantir le changement
-      const testValue = currentValue === "4500" ? "5000" : "4500";
-      await settings.updateIncome(testValue);
-      // Vérifier que la valeur a changé
-      const newValue = await settings.incomeInput.inputValue();
-      expect(newValue).not.toBe(currentValue);
+      await settings.updateIncome(/4\s?500/.test(before) ? "5000" : "4500");
+      await expect.poll(() => settings.incomeRow.innerText()).not.toBe(before);
     }
   });
 
