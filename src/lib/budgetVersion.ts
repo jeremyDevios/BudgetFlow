@@ -306,7 +306,7 @@ export function timelineFor(
   }
 }
 
-function flatAmount(category: BudgetCategory, flat: FlatBudgetState): number {
+export function flatAmount(category: BudgetCategory, flat: FlatBudgetState): number {
   switch (category) {
     case "income":
       return flat.monthlyIncome;
@@ -317,7 +317,7 @@ function flatAmount(category: BudgetCategory, flat: FlatBudgetState): number {
   }
 }
 
-function flatDetailedEnabled(category: BudgetCategory, flat: FlatBudgetState): boolean | undefined {
+export function flatDetailedEnabled(category: BudgetCategory, flat: FlatBudgetState): boolean | undefined {
   switch (category) {
     case "income":
       return undefined;
@@ -328,7 +328,7 @@ function flatDetailedEnabled(category: BudgetCategory, flat: FlatBudgetState): b
   }
 }
 
-function flatItems(category: BudgetCategory, flat: FlatBudgetState): BudgetVersionItem[] | undefined {
+export function flatItems(category: BudgetCategory, flat: FlatBudgetState): BudgetVersionItem[] | undefined {
   switch (category) {
     case "income":
       return undefined;
@@ -339,13 +339,13 @@ function flatItems(category: BudgetCategory, flat: FlatBudgetState): BudgetVersi
   }
 }
 
-function freshId(): string {
+export function freshId(): string {
   const supportsRandomUuid =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function";
   return supportsRandomUuid ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
 }
 
-function itemsEqual(a?: BudgetVersionItem[], b?: BudgetVersionItem[]): boolean {
+export function itemsEqual(a?: BudgetVersionItem[], b?: BudgetVersionItem[]): boolean {
   const left = a ?? [];
   const right = b ?? [];
   if (left.length !== right.length) return false;
@@ -360,7 +360,7 @@ function itemsEqual(a?: BudgetVersionItem[], b?: BudgetVersionItem[]): boolean {
   });
 }
 
-function contentEquals(
+export function contentEquals(
   version: BudgetVersionEntry,
   desired: DesiredContent,
 ): boolean {
@@ -372,7 +372,7 @@ function contentEquals(
   );
 }
 
-function makeVersion(startDate: string, desired: DesiredContent): BudgetVersionEntry {
+export function makeVersion(startDate: string, desired: DesiredContent): BudgetVersionEntry {
   return {
     id: freshId(),
     startDate,
@@ -387,7 +387,7 @@ function makeVersion(startDate: string, desired: DesiredContent): BudgetVersionE
   };
 }
 
-interface DesiredContent {
+export interface DesiredContent {
   amount?: number;
   total?: number;
   detailedEnabled?: boolean;
@@ -427,7 +427,7 @@ function splice(
 }
 
 /** Merges adjacent versions (contiguous days, identical content) into one. */
-function coalesce(timeline: BudgetVersionEntry[]): BudgetVersionEntry[] {
+export function coalesce(timeline: BudgetVersionEntry[]): BudgetVersionEntry[] {
   const sorted = [...timeline].sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0));
   const result: BudgetVersionEntry[] = [];
   for (const version of sorted) {
@@ -456,7 +456,7 @@ function coalesce(timeline: BudgetVersionEntry[]): BudgetVersionEntry[] {
 }
 
 /** Fuses the oldest versions when the timeline exceeds the count/byte budget. */
-function capped(
+export function capped(
   timeline: BudgetVersionEntry[],
   maxEntries: number = MAX_VERSION_COUNT,
   maxBytes: number = MAX_ESTIMATED_BYTES_PER_TIMELINE,
@@ -512,7 +512,7 @@ function materializePreChangeSnapshot(
 }
 
 /** The flat content of a category as a version snapshot. */
-function flatContent(category: BudgetCategory, flat: FlatBudgetState): DesiredContent {
+export function flatContent(category: BudgetCategory, flat: FlatBudgetState): DesiredContent {
   if (category === "income") {
     return { amount: flat.monthlyIncome };
   }

@@ -29,12 +29,31 @@ import {
   loadSettingsForBudget,
   saveSettings,
   saveSettingsForBudget,
+  saveBudgetItemList,
   saveBudgetOperationForBudget,
+  saveBudgetStepChange,
+  undoBudgetChange,
   resolveDetailedEnabled,
   computeDetailedTotal,
   createEmptyBudgetSubItem,
+  type SavedBudgetChange,
 } from "@/lib/settingsService";
-import type { BudgetCategory, BudgetTimelineOperation } from "@/lib/budgetVersion";
+import {
+  flatBudgetStateFrom,
+  timelineFor,
+  todayDayString,
+  type BudgetCategory,
+  type BudgetTimelineOperation,
+} from "@/lib/budgetVersion";
+import {
+  settingsWithActiveAmounts,
+  type BudgetAxisState,
+  type BudgetStepChange,
+} from "@/lib/budgetSteps";
+import { DEFAULT_BUDGET_LABEL } from "@/lib/budgetPresentation";
+import { DEFAULT_BUDGET_ID } from "@/types/budget";
+import BudgetAmountDialog from "@/components/settings/BudgetAmountDialog";
+import BudgetAmountRow from "@/components/settings/BudgetAmountRow";
 import {
   fetchLinkedTransactions,
   migrateTransactionsToExisting,
@@ -129,6 +148,12 @@ function formatMonth(ym: string): string {
   const d = new Date(parseInt(y), parseInt(m) - 1, 1);
   return d.toLocaleDateString("fr-FR", { month: "short", year: "2-digit" });
 }
+
+const CATEGORY_TITLES: Record<BudgetCategory, string> = {
+  income: "Salaire",
+  fixedCosts: "Charges fixes",
+  savings: "Épargne",
+};
 
 /** Maps a detailed-mode flag to the budget axis it belongs to. */
 function detailedCategoryFor(
@@ -329,7 +354,7 @@ function TemporaryEnvelopeRow({
 
 export default function SettingsPage() {
   const { user } = useAuth();
-  const { currentBudgetId } = useBudget();
+  const { budgets, currentBudgetId } = useBudget();
   const { anonymousMode, anonymousModeReady, setAnonymousMode } = useAnonymousMode();
   const { currency, setCurrency } = useCurrency();
   const symbol = getCurrencySymbol(currency);
@@ -486,7 +511,8 @@ export default function SettingsPage() {
     try {
       // Settings — variante budget : le doc du budget courant (legacy pour le défaut).
       const loaded = await loadSettingsForBudget(user.uid, currentBudgetId);
-      setSettings(loaded);
+      // Un changement programmé a pu prendre effet depuis la dernière écriture.
+      setSettings(settingsWithActiveAmounts(loaded, todayDayString()));
 
       // Notification preference
       const userRef = doc(db, "users", user.uid);
@@ -531,47 +557,131 @@ export default function SettingsPage() {
   // Settings handlers
   // ---------------------------------------------------------------------------
 
+  // ── Salaire, charges fixes et épargne ───────────────────────────────────
+
+  const [openAmount, setOpenAmount] = useState<{ category: BudgetCategory; itemId?: string } | null>(null);
+  const [savedChange, setSavedChange] = useState<{
+    label: string;
+    category: BudgetCategory;
+    budgetId: typeof currentBudgetId;
+    saved: SavedBudgetChange | null;
+  } | null>(null);
+
+  // Une fiche ou un « Annuler » ne vaut que pour le budget où il a été ouvert.
+  useEffect(() => {
+    setOpenAmount(null);
+    setSavedChange(null);
+  }, [currentBudgetId]);
+
+  useEffect(() => {
+    if (!savedChange) return;
+    const timer = setTimeout(() => setSavedChange(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [savedChange]);
+
   /**
-   * Applies a dated budget edit through the version engine (iOS parity).
-   *
-   * The web has no "à partir de" picker, so an edit takes effect **today** —
-   * the iOS default. The engine materialises the previous value as the
-   * "before" version, so past months keep it instead of picking up the new
-   * amount retroactively (the `+155 €` drift on every month before October).
+   * Chaque écriture relit puis réécrit le document : les enchaîner évite que
+   * deux saisies rapprochées s'écrasent.
    */
+  const budgetWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueueBudgetWrite = <T,>(write: () => Promise<T>): Promise<T> => {
+    const next = budgetWrites.current.then(write, write);
+    budgetWrites.current = next.catch(() => undefined);
+    return next;
+  };
+
+  const axisStates = useMemo(() => {
+    const today = todayDayString();
+    const axis = (category: BudgetCategory): BudgetAxisState => ({
+      category,
+      history: timelineFor(category, settings),
+      flat: flatBudgetStateFrom(settings),
+      today,
+      config: customMonthConfig,
+    });
+    return { income: axis("income"), fixedCosts: axis("fixedCosts"), savings: axis("savings") };
+  }, [settings, customMonthConfig]);
+
+  const budgetName =
+    currentBudgetId === DEFAULT_BUDGET_ID
+      ? DEFAULT_BUDGET_LABEL
+      : budgets.find((budget) => budget.id === currentBudgetId)?.name ?? DEFAULT_BUDGET_LABEL;
+
+  const handleStepChange = async (
+    category: BudgetCategory,
+    change: BudgetStepChange,
+    itemId?: string,
+  ) => {
+    if (!user) return;
+    const budgetId = currentBudgetId;
+    try {
+      const saved = await enqueueBudgetWrite(() =>
+        saveBudgetStepChange(user.uid, budgetId, category, change, itemId),
+      );
+      if (!saved) return;
+      setSettings((current) => ({ ...current, ...saved.patch }));
+      const label =
+        change.kind === "removePeriod"
+          ? "Changement supprimé"
+          : change.kind === "fromMonth" || change.kind === "fromBeginning"
+            ? "Changement enregistré"
+            : "Montant corrigé";
+      setSavedChange({ label, category, budgetId, saved });
+    } catch (error) {
+      void reportSyncIssue(`Erreur mise à jour ${category}`, error, { budgetId });
+    }
+  };
+
+  const handleUndoChange = async () => {
+    if (!user || !savedChange?.saved) return;
+    const { category, budgetId, saved } = savedChange;
+    try {
+      const restored = await enqueueBudgetWrite(() =>
+        undoBudgetChange(user.uid, budgetId, category, saved),
+      );
+      if (restored) {
+        setSettings((current) => ({ ...current, ...saved.previous }));
+        setSavedChange(null);
+      } else {
+        setSavedChange({
+          ...savedChange,
+          label: "Ce montant a été modifié depuis, il n’a pas été rétabli.",
+          saved: null,
+        });
+      }
+    } catch (error) {
+      void reportSyncIssue("Erreur annulation du changement", error, { budgetId });
+    }
+  };
+
+  /** Bascule du mode détaillé : la nouvelle forme vaut à partir d'aujourd'hui. */
   const applyDatedBudgetEdit = async (
     category: BudgetCategory,
     operation: BudgetTimelineOperation,
   ) => {
     if (!user) return;
+    const budgetId = currentBudgetId;
     try {
-      const patch = await saveBudgetOperationForBudget(user.uid, currentBudgetId, category, operation);
-      if (patch) {
-        logger.info(`settings.applyDatedBudgetEdit: ${category} à partir d'aujourd'hui`);
-      }
+      const patch = await enqueueBudgetWrite(() =>
+        saveBudgetOperationForBudget(user.uid, budgetId, category, operation),
+      );
+      if (patch) setSettings((current) => ({ ...current, ...patch }));
     } catch (error) {
-      void reportSyncIssue(`Erreur mise à jour ${category}`, error, { budgetId: currentBudgetId });
+      void reportSyncIssue(`Erreur mise à jour ${category}`, error, { budgetId });
     }
   };
 
-  const handleUpdateNumericSetting = async (
-    field: "monthlyIncome" | "fixedCosts" | "monthlySavings",
-    value: string,
-  ) => {
-    const numValue = parseFloat(value) || 0;
-    setSettings((s) => ({ ...s, [field]: numValue }));
+  /**
+   * Revenu variable : valeur par défaut des mois sans saisie, jamais
+   * historisée (les revenus mensuels ont leur propre sous-collection).
+   */
+  const handleUpdateDefaultIncome = async (value: string) => {
+    const monthlyIncome = parseFloat(value) || 0;
+    setSettings((s) => ({ ...s, monthlyIncome }));
     if (!user) return;
-
-    // Revenu variable : les overrides mensuels vivent dans une sous-collection
-    // dédiée — chemin plat historique, jamais versionné (contrat iOS).
-    if (field === "monthlyIncome" && !settings.isFixedIncome) {
-      await saveSettingsForBudget(user.uid, currentBudgetId, { monthlyIncome: numValue });
-      return;
-    }
-
-    const category: BudgetCategory =
-      field === "monthlyIncome" ? "income" : field === "fixedCosts" ? "fixedCosts" : "savings";
-    await applyDatedBudgetEdit(category, { kind: "setAmount", value: numValue });
+    await enqueueBudgetWrite(() =>
+      saveSettingsForBudget(user.uid, currentBudgetId, { monthlyIncome }),
+    );
   };
 
   const handleToggleAnonymousMode = async () => {
@@ -710,44 +820,36 @@ export default function SettingsPage() {
   };
 
   /**
-   * Replaces a sub-items list and persists it.
-   *
-   * The list is the category's new content from today: the previous breakdown
-   * stays attached to the "before" version, so past months keep it. Saving an
-   * empty list forces the detailed flag to `false` (engine + write-time
-   * invariant) and the local state mirrors that rule.
+   * Ajout, nom et suppression d'un poste. Les montants passent par la fiche du
+   * poste ; les changements programmés reçoivent la même liste.
    */
   const handleUpdateSubItems = async (
     field: "fixedCostsItems" | "savingsItems",
     items: BudgetSubItem[],
   ) => {
+    latestDetailedItemsRef.current = { ...latestDetailedItemsRef.current, [field]: items };
     const flagField =
       field === "fixedCostsItems" ? "fixedCostsDetailedEnabled" : "savingsDetailedEnabled";
-    latestDetailedItemsRef.current = {
-      ...latestDetailedItemsRef.current,
-      [field]: items,
-    };
-    logger.info(
-      `settings.handleUpdateSubItems: ${field} updated (${items.length} items)`,
-    );
-    const detailedEnabled = items.length > 0 ? settings[flagField] : false;
     setSettings((s) => ({
       ...s,
       [field]: items,
       // Mirror the write-time invariant locally.
       [flagField]: items.length > 0 ? s[flagField] : false,
     }));
-    if (user) {
-      await applyDatedBudgetEdit(itemsCategoryFor(field), {
-        kind: "replaceContent",
-        total: computeDetailedTotal(items),
-        detailedEnabled,
-        items,
-      });
+    if (!user) return;
+    const budgetId = currentBudgetId;
+    try {
+      const saved = await enqueueBudgetWrite(() =>
+        saveBudgetItemList(user.uid, budgetId, itemsCategoryFor(field), items),
+      );
+      // Une frappe plus récente fera foi : ne pas réafficher l'ancienne.
+      if (saved && latestDetailedItemsRef.current[field] === items) {
+        setSettings((current) => ({ ...current, ...saved.patch }));
+      }
+    } catch (error) {
+      void reportSyncIssue("Erreur mise à jour des postes", error, { budgetId });
     }
   };
-
-
 
   // ---------------------------------------------------------------------------
   // Envelope handlers
@@ -1025,6 +1127,24 @@ export default function SettingsPage() {
         isTemporary: false,
         activeMonths: [],
       };
+
+  const changeToast = savedChange && (
+    <div
+      role="status"
+      className="fixed inset-x-4 bottom-4 z-[60] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-app-text py-1 pl-4 pr-2 text-sm text-app-bg shadow-2xl"
+    >
+      <span className="py-2">{savedChange.label}</span>
+      {savedChange.saved && (
+        <button
+          type="button"
+          onClick={() => void handleUndoChange()}
+          className="min-h-11 px-3 font-bold underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          Annuler
+        </button>
+      )}
+    </div>
+  );
 
   // ---------------------------------------------------------------------------
   // Loading state
@@ -1503,41 +1623,40 @@ export default function SettingsPage() {
             )}
 
             {/* Revenus mensuels */}
-            <div>
-              <label htmlFor="settings-monthly-income" className="block text-sm text-app-text-secondary mb-1">
-                {settings.isFixedIncome ? "Revenus (Salaire)" : "Revenus (Salaire) par défaut"}
-              </label>
-              <div className="relative">
-                <input
-                  id="settings-monthly-income"
-                  type="number"
-                  inputMode="decimal"
-                  value={settings.monthlyIncome}
-                  onChange={(e) => handleUpdateNumericSetting("monthlyIncome", e.target.value)}
-                  className="no-spinner w-full bg-app-bg border border-app-border rounded-lg py-2 px-3 focus:ring-2 focus:ring-amber-500 outline-none"
-                />
-                <span className="absolute right-3 top-2 text-app-text-secondary">{symbol}</span>
-              </div>
-            </div>
-
-            {/* Frais Fixes — montant global + mode détaillé */}
-            <div>
-              <label htmlFor="settings-fixed-costs" className="block text-sm text-app-text-secondary mb-1">Frais Fixes</label>
-              <div className="flex items-stretch gap-3">
-                <div className="relative flex-1">
+            {settings.isFixedIncome ? (
+              <BudgetAmountRow
+                label={CATEGORY_TITLES.income}
+                state={axisStates.income}
+                onOpen={() => setOpenAmount({ category: "income" })}
+              />
+            ) : (
+              <div>
+                <label htmlFor="settings-monthly-income" className="block text-sm text-app-text-secondary mb-1">
+                  Revenus (Salaire) par défaut
+                </label>
+                <div className="relative">
                   <input
-                    id="settings-fixed-costs"
+                    id="settings-monthly-income"
                     type="number"
                     inputMode="decimal"
-                    value={effectiveFixedCosts}
-                    onChange={(e) => handleUpdateNumericSetting("fixedCosts", e.target.value)}
-                    disabled={settings.fixedCostsDetailedEnabled}
-                    readOnly={settings.fixedCostsDetailedEnabled}
-                    className={`no-spinner w-full bg-app-bg border border-app-border rounded-lg py-2 px-3 focus:ring-2 focus:ring-amber-500 outline-none transition-opacity ${
-                      settings.fixedCostsDetailedEnabled ? "opacity-60 cursor-not-allowed" : ""
-                    }`}
+                    value={settings.monthlyIncome}
+                    onChange={(e) => void handleUpdateDefaultIncome(e.target.value)}
+                    className="no-spinner w-full bg-app-bg border border-app-border rounded-lg py-2 px-3 focus:ring-2 focus:ring-amber-500 outline-none"
                   />
                   <span className="absolute right-3 top-2 text-app-text-secondary">{symbol}</span>
+                </div>
+              </div>
+            )}
+
+            {/* Charges fixes — montant global ou détaillé */}
+            <div>
+              <div className="flex items-stretch gap-3">
+                <div className="min-w-0 flex-1">
+                  <BudgetAmountRow
+                    label={CATEGORY_TITLES.fixedCosts}
+                    state={axisStates.fixedCosts}
+                    onOpen={() => setOpenAmount({ category: "fixedCosts" })}
+                  />
                 </div>
                 <button
                   type="button"
@@ -1573,28 +1692,18 @@ export default function SettingsPage() {
               onItemsChange={(items) =>
                 handleUpdateSubItems("fixedCostsItems", items)
               }
+              onOpenAmount={(item) => setOpenAmount({ category: "fixedCosts", itemId: item.id })}
             />
 
-            {/* Épargne Souhaitée — montant global + mode détaillé */}
+            {/* Épargne — montant global ou détaillé */}
             <div>
-              <label htmlFor="settings-savings" className="block text-sm text-app-text-secondary mb-1">
-                Épargne Souhaitée
-              </label>
               <div className="flex items-stretch gap-3">
-                <div className="relative flex-1">
-                  <input
-                    id="settings-savings"
-                    type="number"
-                    inputMode="decimal"
-                    value={effectiveSavings}
-                    onChange={(e) => handleUpdateNumericSetting("monthlySavings", e.target.value)}
-                    disabled={settings.savingsDetailedEnabled}
-                    readOnly={settings.savingsDetailedEnabled}
-                    className={`no-spinner w-full bg-app-bg border border-app-border rounded-lg py-2 px-3 focus:ring-2 focus:ring-amber-500 outline-none transition-opacity ${
-                      settings.savingsDetailedEnabled ? "opacity-60 cursor-not-allowed" : ""
-                    }`}
+                <div className="min-w-0 flex-1">
+                  <BudgetAmountRow
+                    label={CATEGORY_TITLES.savings}
+                    state={axisStates.savings}
+                    onOpen={() => setOpenAmount({ category: "savings" })}
                   />
-                  <span className="absolute right-3 top-2 text-app-text-secondary">{symbol}</span>
                 </div>
                 <button
                   type="button"
@@ -1630,6 +1739,7 @@ export default function SettingsPage() {
               onItemsChange={(items) =>
                 handleUpdateSubItems("savingsItems", items)
               }
+              onOpenAmount={(item) => setOpenAmount({ category: "savings", itemId: item.id })}
             />
 
             {/* Balance indicator */}
@@ -1671,6 +1781,21 @@ export default function SettingsPage() {
             </div>
           </div>
         </section>
+
+        {openAmount && (
+          <BudgetAmountDialog
+            title={CATEGORY_TITLES[openAmount.category]}
+            budgetName={budgetName}
+            state={axisStates[openAmount.category]}
+            initialItemId={openAmount.itemId}
+            onSave={(change, itemId) => handleStepChange(openAmount.category, change, itemId)}
+            onClose={() => setOpenAmount(null)}
+          >
+            {changeToast}
+          </BudgetAmountDialog>
+        )}
+
+        {!openAmount && changeToast}
 
         {/* ── Enveloppes ── */}
         <section>

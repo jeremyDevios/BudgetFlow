@@ -47,8 +47,21 @@ export function useCurrencyFormatting() {
     [currency, anonymousMode],
   );
 
+  /** `2 450 €`, `30,50 €` : sans décimales inutiles (respects anonymous mode). */
+  const formatShortAmount = useCallback(
+    (amount: number): string =>
+      maskAmount({
+        amount: Number(amount || 0),
+        currency,
+        locale: getCurrencyLocale(currency),
+        anonymousMode,
+        hideZeroDecimals: true,
+      }),
+    [currency, anonymousMode],
+  );
+
   /** Current currency display symbol (e.g. "€", "$"). */
   const symbol = getCurrencySymbol(currency);
 
-  return { formatAmount, formatAmountNoDecimals, symbol, currency };
+  return { formatAmount, formatAmountNoDecimals, formatShortAmount, symbol, currency };
 }

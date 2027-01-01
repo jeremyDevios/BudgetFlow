@@ -5,6 +5,8 @@ export interface MaskAmountOptions {
   anonymousMode?: boolean;
   mask?: string;
   currencyDisplay?: Intl.NumberFormatOptions["currencyDisplay"];
+  /** `2 450 €` plutôt que `2 450,00 €` quand le montant est entier. */
+  hideZeroDecimals?: boolean;
 }
 
 const DEFAULT_MASK = "••••";
@@ -13,11 +15,13 @@ function createCurrencyFormatter({
   currency,
   locale,
   currencyDisplay,
-}: Pick<MaskAmountOptions, "currency" | "locale" | "currencyDisplay">) {
+  wholeUnits,
+}: Pick<MaskAmountOptions, "currency" | "locale" | "currencyDisplay"> & { wholeUnits: boolean }) {
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     ...(currencyDisplay ? { currencyDisplay } : {}),
+    ...(wholeUnits ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}),
   });
 }
 
@@ -34,8 +38,14 @@ export function maskAmount({
   anonymousMode = false,
   mask = DEFAULT_MASK,
   currencyDisplay,
+  hideZeroDecimals = false,
 }: MaskAmountOptions): string {
-  const formatter = createCurrencyFormatter({ currency, locale, currencyDisplay });
+  const formatter = createCurrencyFormatter({
+    currency,
+    locale,
+    currencyDisplay,
+    wholeUnits: hideZeroDecimals && Number.isInteger(amount),
+  });
 
   if (!anonymousMode) {
     return formatter.format(amount);

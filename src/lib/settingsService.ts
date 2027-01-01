@@ -13,7 +13,7 @@ import { getDoc, setDoc } from "firebase/firestore";
 import { logger } from "@/lib/logger";
 import { budgetSettingsDocRef } from "@/lib/budgetService";
 import { DEFAULT_BUDGET_ID, type BudgetId } from "@/types/budget";
-import { sanitizeCustomMonthConfig } from "@/lib/budgetMonth";
+import { getCustomMonthConfig, sanitizeCustomMonthConfig } from "@/lib/budgetMonth";
 import {
   applyBudgetOperationToTimeline,
   dayFromTimestamp,
@@ -24,6 +24,15 @@ import {
   type BudgetCategory,
   type BudgetTimelineOperation,
 } from "@/lib/budgetVersion";
+import {
+  applyBudgetItemList,
+  applyBudgetStepChange,
+  settingsPatchFromStepMutation,
+  settingsSnapshot,
+  type BudgetAxisState,
+  type BudgetStepChange,
+  type BudgetStepMutation,
+} from "@/lib/budgetSteps";
 import { resolveCurrencyCode } from "@/types/currency";
 import {
   BentoPreset,
@@ -568,4 +577,108 @@ export async function saveBudgetOperationForBudget(
     `settingsService.saveBudgetOperation: ${category} updated from ${effectiveDay} for uid ${uid}`,
   );
   return patch;
+}
+
+/** Écriture effectuée, et de quoi l'annuler. */
+export interface SavedBudgetChange {
+  /** Champs écrits. */
+  patch: Partial<UserSettings>;
+  /** Les mêmes champs, tels qu'ils étaient juste avant. */
+  previous: Partial<UserSettings>;
+}
+
+/**
+ * Lit le document du budget, lui applique `compute` et écrit le résultat.
+ * La relecture évite d'écraser un changement fait entre-temps sur iOS.
+ */
+async function saveStepMutation(
+  uid: string,
+  budgetId: BudgetId,
+  category: BudgetCategory,
+  today: string,
+  compute: (state: BudgetAxisState) => BudgetStepMutation,
+): Promise<SavedBudgetChange | null> {
+  const ref = budgetSettingsDocRef(uid, budgetId);
+  const snap = await getDoc(ref);
+  const stored = snap.exists()
+    ? sanitizeStoredSettingsDocument(snap.data() as Record<string, unknown>)
+    : { ...DEFAULT_USER_SETTINGS, isOnboarded: true };
+  const settings = userSettingsFromStored(stored);
+
+  const mutation = compute({
+    category,
+    history: timelineFor(category, settings),
+    flat: flatBudgetStateFrom(settings, dayFromTimestamp(stored.createdAt)),
+    today,
+    config: getCustomMonthConfig(settings),
+  });
+  if (mutation.isNoOp) return null;
+
+  const patch = settingsPatchFromStepMutation(mutation, category);
+  await saveSettingsToRef(ref, patch);
+  return { patch, previous: settingsSnapshot(settings, category) };
+}
+
+/**
+ * Enregistre un changement de montant (voir `BudgetStepChange`) pour un axe du
+ * budget, ou un seul de ses postes.
+ *
+ * @returns Ce qui a été écrit, ou `null` quand rien n'a changé.
+ */
+export async function saveBudgetStepChange(
+  uid: string,
+  budgetId: BudgetId,
+  category: BudgetCategory,
+  change: BudgetStepChange,
+  itemId?: string,
+  today: string = todayDayString(),
+): Promise<SavedBudgetChange | null> {
+  return saveStepMutation(uid, budgetId, category, today, (state) =>
+    applyBudgetStepChange(state, change, itemId),
+  );
+}
+
+/** Enregistre la liste des postes (ajout, nom, suppression), sans toucher aux montants. */
+export async function saveBudgetItemList(
+  uid: string,
+  budgetId: BudgetId,
+  category: BudgetCategory,
+  items: BudgetSubItem[],
+  today: string = todayDayString(),
+): Promise<SavedBudgetChange | null> {
+  return saveStepMutation(uid, budgetId, category, today, (state) =>
+    applyBudgetItemList(state, sanitizeSubItems(items)),
+  );
+}
+
+/**
+ * Annule un changement, sauf si l'historique a été modifié depuis (autre
+ * appareil) : revenir en arrière effacerait alors cette modification.
+ *
+ * @returns `true` si l'état précédent a été rétabli.
+ */
+export async function undoBudgetChange(
+  uid: string,
+  budgetId: BudgetId,
+  category: BudgetCategory,
+  saved: SavedBudgetChange,
+): Promise<boolean> {
+  const current = settingsSnapshot(await loadSettingsForBudget(uid, budgetId), category);
+  const written = settingsSnapshot(
+    { ...DEFAULT_USER_SETTINGS, ...saved.patch } as UserSettings,
+    category,
+  );
+  if (!sameStoredContent(current, written)) return false;
+  await saveSettingsToRef(budgetSettingsDocRef(uid, budgetId), saved.previous);
+  return true;
+}
+
+/** Égalité indépendante de l'ordre des clés, que Firestore ne garantit pas. */
+function sameStoredContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => sameStoredContent(left[key], right[key]));
 }
